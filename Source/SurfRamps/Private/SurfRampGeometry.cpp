@@ -1,0 +1,355 @@
+#include "SurfRampGeometry.h"
+
+namespace SurfRampGeometry
+{
+	namespace
+	{
+		FVector ToWorld(const FRampFrame& F, const FVector2D& P)
+		{
+			return F.Location + F.Right * P.X + F.Up * P.Y;
+		}
+
+		// Add triangle (A,B,C) wound so its front face points along N (UE: (C-A)x(B-A) along normal,
+		// matching UKismetProceduralMeshLibrary::GenerateBoxMesh).
+		void AddTri(FMeshData& M, int32 A, int32 B, int32 C, const FVector& N)
+		{
+			const FVector& PA = M.Vertices[A];
+			const FVector& PB = M.Vertices[B];
+			const FVector& PC = M.Vertices[C];
+			if (FVector::DotProduct(FVector::CrossProduct(PC - PA, PB - PA), N) >= 0.0f)
+			{
+				M.Triangles.Append({ A, B, C });
+			}
+			else
+			{
+				M.Triangles.Append({ A, C, B });
+			}
+		}
+
+		void ApplyBank(FRampFrame& F, float BankDeg)
+		{
+			if (FMath::IsNearlyZero(BankDeg)) { return; }
+			const float B = FMath::DegreesToRadians(BankDeg);
+			const FVector R = F.Right * FMath::Cos(B) + F.Up * FMath::Sin(B);
+			const FVector U = F.Up * FMath::Cos(B) - F.Right * FMath::Sin(B);
+			F.Right = R;
+			F.Up = U;
+		}
+	}
+
+	FProfile MakePrismProfile(float FaceAngleDeg, float Height)
+	{
+		const float A = FMath::DegreesToRadians(FMath::Clamp(FaceAngleDeg, 5.0f, 85.0f));
+		const float HalfWidth = Height / FMath::Tan(A);
+		FProfile P;
+		P.Points = { { -HalfWidth, 0.0f }, { HalfWidth, 0.0f }, { 0.0f, Height } }; // CCW
+		return P;
+	}
+
+	FProfile MakeLandingProfile(float FaceAngleDeg, float Height, float TransitionRadius, float ApronWidth, float Thickness)
+	{
+		const float A = FMath::DegreesToRadians(FMath::Clamp(FaceAngleDeg, 5.0f, 85.0f));
+		// Arc tangent to the face line and to the horizontal. If the arc alone would drop more than
+		// Height, shrink it so the whole face is one curve.
+		float R = FMath::Max(TransitionRadius, 0.0f);
+		const float ArcDropPerR = 1.0f - FMath::Cos(A);
+		if (R * ArcDropPerR > Height) { R = Height / ArcDropPerR; }
+		const float StraightDrop = Height - R * ArcDropPerR;
+		const float StraightRun = StraightDrop / FMath::Tan(A);
+		const float ArcRun = R * FMath::Sin(A);
+		const float Xa = StraightRun + ArcRun;       // bottom of the curve (slope 0)
+		const float Xend = Xa + FMath::Max(ApronWidth, 0.0f);
+		const float T = FMath::Max(Thickness, 1.0f);
+
+		FProfile P;
+		// CCW: along the bottom left->right, up the apron edge, leftward along the top surface (apron,
+		// curve, straight face), then down the back wall.
+		P.Points.Add({ 0.0f, -T });
+		P.Points.Add({ Xend, -T });
+		P.Points.Add({ Xend, 0.0f });
+		if (Xend - Xa > 1.0f) { P.Points.Add({ Xa, 0.0f }); }
+		const int32 ArcSegments = FMath::Max(4, FMath::CeilToInt(R * A / 50.0f)); // ~50 cm facets
+		for (int32 i = 1; i <= ArcSegments; ++i)
+		{
+			const float Phi = A * static_cast<float>(i) / static_cast<float>(ArcSegments);
+			// Circle centre (Xa, R); phi = 0 is the bottom of the curve, phi = A the tangent point.
+			P.Points.Add({ Xa - R * FMath::Sin(Phi), R - R * FMath::Cos(Phi) });
+		}
+		if (StraightDrop > 1.0f) { P.Points.Add({ 0.0f, Height }); }
+		return P;
+	}
+
+	TArray<FRampFrame> MakeStraightPath(float Length, float PitchDeg, float BankDeg)
+	{
+		const float P = FMath::DegreesToRadians(PitchDeg);
+		FRampFrame Start;
+		Start.Forward = FVector(FMath::Cos(P), 0.0f, -FMath::Sin(P));
+		Start.Right = FVector::RightVector;
+		Start.Up = FVector::CrossProduct(Start.Forward, Start.Right);
+		ApplyBank(Start, BankDeg);
+		FRampFrame End = Start;
+		End.Location = Start.Forward * Length;
+		End.Distance = Length;
+		return { Start, End }; // planar faces: two frames are exact, no tessellation seams at all
+	}
+
+	TArray<FRampFrame> MakeTurnPath(float TurnRadius, float TurnDeg, float BankDeg, float SampleSpacing)
+	{
+		const float S = TurnDeg >= 0.0f ? 1.0f : -1.0f;
+		const float Total = FMath::DegreesToRadians(FMath::Abs(TurnDeg));
+		const float R = FMath::Max(TurnRadius, 100.0f);
+		const int32 Segments = FMath::Max(8, FMath::CeilToInt(R * Total / FMath::Max(SampleSpacing, 10.0f)));
+		TArray<FRampFrame> Path;
+		Path.Reserve(Segments + 1);
+		for (int32 i = 0; i <= Segments; ++i)
+		{
+			const float T = Total * static_cast<float>(i) / static_cast<float>(Segments);
+			FRampFrame F;
+			F.Location = FVector(R * FMath::Sin(T), S * R * (1.0f - FMath::Cos(T)), 0.0f);
+			F.Forward = FVector(FMath::Cos(T), S * FMath::Sin(T), 0.0f);
+			F.Right = FVector(-F.Forward.Y, F.Forward.X, 0.0f);
+			F.Up = FVector::UpVector;
+			F.Distance = R * T;
+			ApplyBank(F, BankDeg);
+			Path.Add(F);
+		}
+		return Path;
+	}
+
+	FProfile MakeHalfPrismProfile(float FaceAngleDeg, float Height, bool bMirrored)
+	{
+		const float A = FMath::DegreesToRadians(FMath::Clamp(FaceAngleDeg, 5.0f, 85.0f));
+		const float Run = Height / FMath::Tan(A);
+		FProfile P;
+		if (!bMirrored)
+		{
+			P.Points = { { 0.0f, 0.0f }, { Run, 0.0f }, { 0.0f, Height } }; // CCW
+		}
+		else
+		{
+			// X negated and order reversed so the polygon stays CCW.
+			P.Points = { { 0.0f, 0.0f }, { 0.0f, Height }, { -Run, 0.0f } };
+		}
+		return P;
+	}
+
+	FVector ArcEndTangent(const FVector& P0, const FVector& T0, const FVector& P1)
+	{
+		const FVector Chord = P1 - P0;
+		if (Chord.SizeSquared() < 1e-4) { return T0.GetSafeNormal(); }
+		const FVector C = Chord.GetUnsafeNormal();
+		const FVector T1 = 2.0 * FVector::DotProduct(T0, C) * C - T0;
+		return T1.GetSafeNormal(UE_SMALL_NUMBER, T0.GetSafeNormal());
+	}
+
+	namespace
+	{
+		// Hermite tangent magnitude that makes the curve track a circular arc of bend Theta over Chord.
+		double HermiteMagnitude(double Chord, double Theta)
+		{
+			if (Theta < 1e-3) { return Chord; }
+			const double R = Chord / (2.0 * FMath::Sin(Theta * 0.5));
+			return 4.0 * FMath::Tan(Theta * 0.25) * R;
+		}
+
+		FVector HermitePos(const FVector& P0, const FVector& M0, const FVector& P1, const FVector& M1, double T)
+		{
+			const double T2 = T * T, T3 = T2 * T;
+			return (2 * T3 - 3 * T2 + 1) * P0 + (T3 - 2 * T2 + T) * M0 + (-2 * T3 + 3 * T2) * P1 + (T3 - T2) * M1;
+		}
+
+		FVector HermiteDir(const FVector& P0, const FVector& M0, const FVector& P1, const FVector& M1, double T)
+		{
+			const double T2 = T * T;
+			return (6 * T2 - 6 * T) * P0 + (3 * T2 - 4 * T + 1) * M0 + (-6 * T2 + 6 * T) * P1 + (3 * T2 - 2 * T) * M1;
+		}
+
+		// Up made perpendicular to Forward; Fallback (then any perpendicular) if Up is ~parallel.
+		FVector Orthogonalize(const FVector& Up, const FVector& Forward, const FVector& Fallback)
+		{
+			FVector U = Up - FVector::DotProduct(Up, Forward) * Forward;
+			if (U.SizeSquared() < 1e-6)
+			{
+				U = Fallback - FVector::DotProduct(Fallback, Forward) * Forward;
+			}
+			if (U.SizeSquared() < 1e-6)
+			{
+				FVector A, B;
+				Forward.FindBestAxisVectors(A, B);
+				U = A;
+			}
+			return U.GetSafeNormal();
+		}
+
+		// Samples without roll: Location, Forward, Up (un-rolled), Distance.
+		TArray<FRampFrame> SampleUnrolled(const FSegment& S, float SampleSpacing)
+		{
+			const FVector T0 = S.T0.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+			const FVector T1 = S.T1.GetSafeNormal(UE_SMALL_NUMBER, T0);
+			const double Chord = (S.P1 - S.P0).Size();
+			const double Theta = FMath::Acos(FMath::Clamp(FVector::DotProduct(T0, T1), -1.0, 1.0));
+			const double Mag = HermiteMagnitude(Chord, Theta);
+			const FVector M0 = T0 * Mag, M1 = T1 * Mag;
+			const double ArcEstimate = Theta < 1e-3 ? Chord : Chord * (Theta * 0.5) / FMath::Max(FMath::Sin(Theta * 0.5), 1e-6);
+			const int32 N = FMath::Max(8, FMath::CeilToInt(ArcEstimate / FMath::Max(SampleSpacing, 10.0f)));
+
+			TArray<FRampFrame> Out;
+			Out.Reserve(N + 1);
+			FVector Up = Orthogonalize(S.StartUp, T0, FVector::UpVector);
+			for (int32 i = 0; i <= N; ++i)
+			{
+				const double T = static_cast<double>(i) / N;
+				FRampFrame F;
+				F.Location = HermitePos(S.P0, M0, S.P1, M1, T);
+				F.Forward = i == 0 ? T0 : i == N ? T1 : HermiteDir(S.P0, M0, S.P1, M1, T).GetSafeNormal(UE_SMALL_NUMBER, Out.Last().Forward);
+				if (i > 0)
+				{
+					const FRampFrame& Prev = Out.Last();
+					F.Distance = Prev.Distance + (F.Location - Prev.Location).Size();
+					// Double reflection: rotation-minimizing transport of Up from Prev to F.
+					const FVector V1 = F.Location - Prev.Location;
+					const double C1 = V1.SizeSquared();
+					FVector UpL = Up, TL = Prev.Forward;
+					if (C1 > 1e-6)
+					{
+						UpL = Up - (2.0 / C1) * FVector::DotProduct(V1, Up) * V1;
+						TL = Prev.Forward - (2.0 / C1) * FVector::DotProduct(V1, Prev.Forward) * V1;
+					}
+					const FVector V2 = F.Forward - TL;
+					const double C2 = V2.SizeSquared();
+					if (C2 > 1e-12)
+					{
+						UpL = UpL - (2.0 / C2) * FVector::DotProduct(V2, UpL) * V2;
+					}
+					Up = Orthogonalize(UpL, F.Forward, Up);
+				}
+				F.Up = Up;
+				F.Right = FVector::CrossProduct(F.Up, F.Forward);
+				Out.Add(F);
+			}
+			return Out;
+		}
+	}
+
+	TArray<FRampFrame> MakeSegmentPath(const FSegment& Seg, float SampleSpacing)
+	{
+		TArray<FRampFrame> Path = SampleUnrolled(Seg, SampleSpacing);
+		const int32 N = Path.Num() - 1;
+		for (int32 i = 0; i <= N; ++i)
+		{
+			ApplyBank(Path[i], FMath::Lerp(Seg.Roll0Deg, Seg.Roll1Deg, static_cast<float>(i) / FMath::Max(N, 1)));
+		}
+		return Path;
+	}
+
+	FSegmentEnd GetSegmentEnd(const FSegment& Seg, float SampleSpacing)
+	{
+		const TArray<FRampFrame> Path = SampleUnrolled(Seg, SampleSpacing);
+		FSegmentEnd E;
+		E.Location = Path.Last().Location;
+		E.Tangent = Path.Last().Forward;
+		E.UpNoRoll = Path.Last().Up;
+		E.RollDeg = Seg.Roll1Deg;
+		return E;
+	}
+
+	FSegment ChainSegment(const FSegmentEnd& Prev, const FVector& P1, float Roll1Deg)
+	{
+		FSegment S;
+		S.P0 = Prev.Location;
+		S.T0 = Prev.Tangent;
+		S.P1 = P1;
+		S.T1 = ArcEndTangent(S.P0, S.T0, P1);
+		S.StartUp = Prev.UpNoRoll;
+		S.Roll0Deg = Prev.RollDeg;
+		S.Roll1Deg = Roll1Deg;
+		return S;
+	}
+
+	FVector MakeFreshStartUp(const FVector& T0, const FVector& FallbackForward)
+	{
+		const FVector T = T0.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		if (FMath::Abs(FVector::DotProduct(T, FVector::UpVector)) > 0.98)
+		{
+			// Match the limit of "world up made perpendicular" as T approaches vertical: climbing
+			// along the facing direction that limit is -Facing, diving it is +Facing. Using +Facing
+			// for both would flip the ramp 180 degrees across the threshold.
+			const double Side = T.Z > 0.0 ? -1.0 : 1.0;
+			return Orthogonalize(FallbackForward * Side, T, FVector::ForwardVector);
+		}
+		return Orthogonalize(FVector::UpVector, T, FallbackForward);
+	}
+
+	FWallStart MakeWallStart(const FVector& WallNormal, const FVector& T0)
+	{
+		const FVector T = T0.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		const FVector N = WallNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+		FVector Up = Orthogonalize(FVector::CrossProduct(T, N), T, FVector::UpVector);
+		if (Up.Z < 0.0) { Up = -Up; }
+		FWallStart W;
+		W.StartUp = Up;
+		const FVector Right = FVector::CrossProduct(Up, T);
+		W.bMirrored = FVector::DotProduct(Right, N) < 0.0;
+		return W;
+	}
+
+	FMeshData Sweep(const FProfile& Profile, const TArray<FRampFrame>& Path, bool bCapStart, bool bCapEnd)
+	{
+		FMeshData M;
+		const int32 NP = Profile.Points.Num();
+		const int32 NF = Path.Num();
+		if (NP < 3 || NF < 2) { return M; }
+
+		// Side strips: each profile edge gets its own vertices (flat shading, sharp profile corners)
+		// but shares them between consecutive frames (welded along the path).
+		for (int32 e = 0; e < NP; ++e)
+		{
+			const FVector2D P0 = Profile.Points[e];
+			const FVector2D P1 = Profile.Points[(e + 1) % NP];
+			const FVector2D D = P1 - P0;
+			// Outward normal of a CCW polygon edge in 2D is (dy, -dx).
+			const FVector2D N2 = FVector2D(D.Y, -D.X).GetSafeNormal();
+			const float EdgeLen = D.Size();
+			const int32 Base = M.Vertices.Num();
+			for (int32 f = 0; f < NF; ++f)
+			{
+				const FRampFrame& F = Path[f];
+				const FVector N = (F.Right * N2.X + F.Up * N2.Y).GetSafeNormal();
+				M.Vertices.Add(ToWorld(F, P0));
+				M.Vertices.Add(ToWorld(F, P1));
+				M.Normals.Add(N);
+				M.Normals.Add(N);
+				M.UVs.Add(FVector2D(F.Distance / 400.0f, 0.0f));
+				M.UVs.Add(FVector2D(F.Distance / 400.0f, EdgeLen / 400.0f));
+			}
+			for (int32 f = 0; f + 1 < NF; ++f)
+			{
+				const int32 A0 = Base + f * 2, A1 = A0 + 1;  // this frame: P0, P1
+				const int32 B0 = A0 + 2, B1 = A0 + 3;        // next frame:  P0, P1
+				const FVector N = (M.Normals[A0] + M.Normals[B0]).GetSafeNormal();
+				AddTri(M, A0, B0, B1, N);
+				AddTri(M, A0, B1, A1, N);
+			}
+		}
+
+		// End caps (fan from point 0; our profiles are star-shaped from it).
+		for (int32 Cap = 0; Cap < 2; ++Cap)
+		{
+			if ((Cap == 0 && !bCapStart) || (Cap == 1 && !bCapEnd)) { continue; }
+			const FRampFrame& F = Cap == 0 ? Path[0] : Path[NF - 1];
+			const FVector N = Cap == 0 ? -F.Forward : F.Forward;
+			const int32 Base = M.Vertices.Num();
+			for (const FVector2D& P : Profile.Points)
+			{
+				M.Vertices.Add(ToWorld(F, P));
+				M.Normals.Add(N);
+				M.UVs.Add(P / 400.0f);
+			}
+			for (int32 i = 1; i + 1 < NP; ++i)
+			{
+				AddTri(M, Base, Base + i, Base + i + 1, N);
+			}
+		}
+		return M;
+	}
+}

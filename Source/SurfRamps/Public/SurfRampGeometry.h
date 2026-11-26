@@ -1,0 +1,112 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+// Pure ramp geometry: no engine/world state, so it can be unit-tested later (same split as
+// HalfLifeMovement's HLMovementCore). A ramp is a closed 2D cross-section (the "profile") swept along
+// a path of frames. Collision quality is the point: each profile edge becomes ONE welded strip along
+// the whole path (shared vertices between consecutive frames), so there are no per-segment seams for
+// the player capsule to snag on -- unlike FG's box-proxy spline collision.
+namespace SurfRampGeometry
+{
+	// A cross-section: closed polygon in the path frame's (Right, Up) plane, counter-clockwise when
+	// viewed looking along +Forward (Right to the right, Up up). The last point connects back to the first.
+	struct FProfile
+	{
+		TArray<FVector2D> Points; // X = along Right, Y = along Up (cm)
+	};
+
+	// One sample along the path. Forward/Right/Up are orthonormal (Up = Forward x Right in UE's frame).
+	struct FRampFrame
+	{
+		FVector Location = FVector::ZeroVector;
+		FVector Forward = FVector::ForwardVector;
+		FVector Right = FVector::RightVector;
+		FVector Up = FVector::UpVector;
+		float   Distance = 0.0f; // arc length from the path start (cm), used for UVs
+	};
+
+	struct FMeshData
+	{
+		TArray<FVector>   Vertices;
+		TArray<int32>     Triangles;
+		TArray<FVector>   Normals;
+		TArray<FVector2D> UVs;
+	};
+
+	// Symmetric surf prism: two faces at FaceAngleDeg from horizontal meeting at a ridge of height
+	// Height above a flat base. The classic floating surf ramp.
+	FProfile MakePrismProfile(float FaceAngleDeg, float Height);
+
+	// Single-sided landing ramp: a face at FaceAngleDeg from the top (Height) down, curving through a
+	// transition of radius TransitionRadius to horizontal, then a flat apron of ApronWidth, all on a
+	// slab Thickness deep. The bottom of the curve is where the surface becomes walkable -- the spot
+	// where "Landed" (and fall damage) can fire. The face descends toward +Right.
+	FProfile MakeLandingProfile(float FaceAngleDeg, float Height, float TransitionRadius, float ApronWidth, float Thickness);
+
+	// Straight path of Length along +X, descending at PitchDeg (positive = downhill), with constant bank.
+	TArray<FRampFrame> MakeStraightPath(float Length, float PitchDeg, float BankDeg);
+
+	// Horizontal arc turning TurnDeg (positive = right) with TurnRadius, constant bank, sampled every
+	// ~SampleSpacing cm (at least 8 segments).
+	TArray<FRampFrame> MakeTurnPath(float TurnRadius, float TurnDeg, float BankDeg, float SampleSpacing = 100.0f);
+
+	// One-sided surf ramp (half prism): vertical back at Right = 0, face sloping down toward +Right
+	// (toward -Right when mirrored), flat base. Stays CCW when mirrored.
+	FProfile MakeHalfPrismProfile(float FaceAngleDeg, float Height, bool bMirrored);
+
+	// --- Ramp segments (what the buildable stores) ---------------------------------------------
+
+	// Circular-arc rule: the end tangent that makes the P0->P1 segment a circular arc tangent to T0
+	// (T0 reflected across the chord). Unit vector; returns T0 for a ~zero chord. Straight above a
+	// horizontal start gives -T0 (half circle); up-and-ahead equally gives a quarter circle.
+	FVector ArcEndTangent(const FVector& P0, const FVector& T0, const FVector& P1);
+
+	// A segment: cubic Hermite P0->P1 with UNIT tangents T0/T1 (magnitude is derived to match a
+	// circular arc), the un-rolled Up at the start, and roll (deg) at each end, interpolated.
+	struct FSegment
+	{
+		FVector P0 = FVector::ZeroVector;
+		FVector T0 = FVector::ForwardVector;
+		FVector P1 = FVector::ZeroVector;
+		FVector T1 = FVector::ForwardVector;
+		FVector StartUp = FVector::UpVector;
+		float   Roll0Deg = 0.0f;
+		float   Roll1Deg = 0.0f;
+	};
+
+	// The end of a segment, which is everything the next chained segment needs to start exactly on it.
+	struct FSegmentEnd
+	{
+		FVector Location = FVector::ZeroVector;
+		FVector Tangent = FVector::ForwardVector;
+		FVector UpNoRoll = FVector::UpVector;
+		float   RollDeg = 0.0f;
+	};
+
+	// Sample the segment (~SampleSpacing cm, at least 8 steps) with rotation-minimizing frames
+	// (double reflection, Wang et al. 2008) carried from StartUp, then rolled. No flips through vertical.
+	TArray<FRampFrame> MakeSegmentPath(const FSegment& Seg, float SampleSpacing = 100.0f);
+	FSegmentEnd    GetSegmentEnd(const FSegment& Seg, float SampleSpacing = 100.0f);
+
+	// Next segment continuing Prev (same point, tangent, un-rolled Up and roll) to P1, T1 by the arc rule.
+	FSegment ChainSegment(const FSegmentEnd& Prev, const FVector& P1, float Roll1Deg);
+
+	// Start Up for a fresh ramp: world up made perpendicular to T0 (FallbackForward when T0 is ~vertical).
+	FVector MakeFreshStartUp(const FVector& T0, const FVector& FallbackForward);
+
+	// Start frame for a ramp drawn along a wall: Up as close to world up as possible with the profile's
+	// Right along the wall normal; bMirrored set so a one-sided ramp's face slopes AWAY from the wall.
+	struct FWallStart
+	{
+		FVector StartUp = FVector::UpVector;
+		bool    bMirrored = false;
+	};
+	FWallStart MakeWallStart(const FVector& WallNormal, const FVector& T0);
+
+	// Sweep Profile along Path: one flat-shaded strip per profile edge (welded along the path), plus
+	// fan-triangulated end caps (profiles here are star-shaped from point 0), each optional so chained
+	// joins can omit them. Triangles are wound for UE's convention (front face where (C-A)x(B-A)
+	// points along the normal).
+	FMeshData Sweep(const FProfile& Profile, const TArray<FRampFrame>& Path, bool bCapStart = true, bool bCapEnd = true);
+}

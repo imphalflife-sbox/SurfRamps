@@ -1,0 +1,239 @@
+#include "Misc/AutomationTest.h"
+#include "SurfRampGeometry.h"
+
+using namespace SurfRampGeometry;
+
+namespace
+{
+	constexpr EAutomationTestFlags SurfTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+
+	bool Near(const FVector& A, const FVector& B, float Tol = 0.01f) { return (A - B).GetAbsMax() <= Tol; }
+
+	bool IsFiniteVec(const FVector& V) { return FMath::IsFinite(V.X) && FMath::IsFinite(V.Y) && FMath::IsFinite(V.Z); }
+
+	double SignedArea(const FProfile& P)
+	{
+		double A = 0.0;
+		for (int32 i = 0; i < P.Points.Num(); ++i)
+		{
+			const FVector2D& U = P.Points[i];
+			const FVector2D& V = P.Points[(i + 1) % P.Points.Num()];
+			A += U.X * V.Y - V.X * U.Y;
+		}
+		return 0.5 * A;
+	}
+
+	bool ContainsPoint(const FProfile& P, const FVector2D& Q)
+	{
+		for (const FVector2D& X : P.Points) { if ((X - Q).GetAbsMax() <= 0.01) { return true; } }
+		return false;
+	}
+
+	// The quarter circle used by several tests: flat (+X) start bending up to vertical, radius 1000.
+	FSegment QuarterCircle()
+	{
+		FSegment S;
+		S.P0 = FVector::ZeroVector;
+		S.T0 = FVector(1, 0, 0);
+		S.P1 = FVector(1000, 0, 1000);
+		S.T1 = ArcEndTangent(S.P0, S.T0, S.P1);
+		S.StartUp = FVector(0, 0, 1);
+		return S;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomHalfPrismTest, "SurfRamps.Geometry.HalfPrism", SurfTestFlags)
+bool FSurfGeomHalfPrismTest::RunTest(const FString&)
+{
+	const float W = 400.0f / FMath::Tan(FMath::DegreesToRadians(55.0f));
+	const FProfile P = MakeHalfPrismProfile(55.0f, 400.0f, false);
+	TestEqual(TEXT("half prism has 3 points"), P.Points.Num(), 3);
+	TestTrue(TEXT("back-bottom corner (0,0)"), ContainsPoint(P, FVector2D(0, 0)));
+	TestTrue(TEXT("face foot (W,0)"), ContainsPoint(P, FVector2D(W, 0)));
+	TestTrue(TEXT("top of back (0,H)"), ContainsPoint(P, FVector2D(0, 400)));
+	TestTrue(TEXT("half prism is CCW"), SignedArea(P) > 0.0);
+
+	const FProfile M = MakeHalfPrismProfile(55.0f, 400.0f, true);
+	TestTrue(TEXT("mirrored face foot (-W,0)"), ContainsPoint(M, FVector2D(-W, 0)));
+	TestTrue(TEXT("mirrored keeps (0,H)"), ContainsPoint(M, FVector2D(0, 400)));
+	TestTrue(TEXT("mirrored is still CCW"), SignedArea(M) > 0.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomArcTangentTest, "SurfRamps.Geometry.ArcTangent", SurfTestFlags)
+bool FSurfGeomArcTangentTest::RunTest(const FString&)
+{
+	const FVector T0(1, 0, 0);
+	TestTrue(TEXT("up-and-ahead ends vertical (quarter circle)"),
+		Near(ArcEndTangent(FVector::ZeroVector, T0, FVector(1000, 0, 1000)), FVector(0, 0, 1)));
+	TestTrue(TEXT("straight above is a half circle ending backwards"),
+		Near(ArcEndTangent(FVector::ZeroVector, T0, FVector(0, 0, 1000)), FVector(-1, 0, 0)));
+	TestTrue(TEXT("straight ahead stays straight"),
+		Near(ArcEndTangent(FVector::ZeroVector, T0, FVector(1000, 0, 0)), FVector(1, 0, 0)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomSegmentPathTest, "SurfRamps.Geometry.SegmentPath", SurfTestFlags)
+bool FSurfGeomSegmentPathTest::RunTest(const FString&)
+{
+	const TArray<FRampFrame> Path = MakeSegmentPath(QuarterCircle());
+	TestTrue(TEXT("has samples"), Path.Num() >= 9);
+	bool bOrtho = true, bHanded = true, bOnCircle = true;
+	for (const FRampFrame& F : Path)
+	{
+		bOrtho &= FMath::Abs(F.Forward | F.Right) < 1e-3f && FMath::Abs(F.Forward | F.Up) < 1e-3f && FMath::Abs(F.Right | F.Up) < 1e-3f;
+		bOrtho &= FMath::IsNearlyEqual(F.Forward.Size(), 1.0, 1e-3) && FMath::IsNearlyEqual(F.Right.Size(), 1.0, 1e-3) && FMath::IsNearlyEqual(F.Up.Size(), 1.0, 1e-3);
+		bHanded &= Near(F.Up, FVector::CrossProduct(F.Forward, F.Right), 1e-3f);
+		bOnCircle &= FMath::Abs((F.Location - FVector(0, 0, 1000)).Size() - 1000.0) <= 20.0;
+	}
+	TestTrue(TEXT("frames orthonormal"), bOrtho);
+	TestTrue(TEXT("Up = Forward x Right"), bHanded);
+	TestTrue(TEXT("samples within 2% of the circle"), bOnCircle);
+	TestTrue(TEXT("first Forward +X"), Near(Path[0].Forward, FVector(1, 0, 0)));
+	TestTrue(TEXT("last Forward +Z"), Near(Path.Last().Forward, FVector(0, 0, 1)));
+	TestTrue(TEXT("last Up -X (no twist)"), Near(Path.Last().Up, FVector(-1, 0, 0)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomNoFlipTest, "SurfRamps.Geometry.NoFlipThroughVertical", SurfTestFlags)
+bool FSurfGeomNoFlipTest::RunTest(const FString&)
+{
+	FSegment S;
+	S.T0 = FVector(1, 0, 0);
+	S.P1 = FVector(0, 0, 2000);
+	S.T1 = ArcEndTangent(S.P0, S.T0, S.P1);
+	S.StartUp = FVector(0, 0, 1);
+	const TArray<FRampFrame> Path = MakeSegmentPath(S);
+	bool bSmooth = true;
+	for (int32 i = 1; i < Path.Num(); ++i) { bSmooth &= (Path[i - 1].Up | Path[i].Up) > 0.9f; }
+	TestTrue(TEXT("no sudden Up flip between samples"), bSmooth);
+	TestTrue(TEXT("ends facing back (-X)"), Near(Path.Last().Forward, FVector(-1, 0, 0)));
+	TestTrue(TEXT("ends upside-down Up (-Z)"), Near(Path.Last().Up, FVector(0, 0, -1)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomRollTest, "SurfRamps.Geometry.Roll", SurfTestFlags)
+bool FSurfGeomRollTest::RunTest(const FString&)
+{
+	FSegment S;
+	S.T0 = FVector(1, 0, 0);
+	S.P1 = FVector(1000, 0, 0);
+	S.T1 = FVector(1, 0, 0);
+	S.StartUp = FVector(0, 0, 1);
+	S.Roll0Deg = 0.0f;
+	S.Roll1Deg = 90.0f;
+	const TArray<FRampFrame> Path = MakeSegmentPath(S);
+	TestTrue(TEXT("odd sample count so there is an exact midpoint"), Path.Num() % 2 == 1);
+	const FRampFrame& Mid = Path[(Path.Num() - 1) / 2];
+	// Banking +45 about +X (ApplyBank convention): Up' = Up*cos - Right*sin, Right = +Y.
+	TestTrue(TEXT("midpoint Up rolled 45 deg"), Near(Mid.Up, FVector(0, -UE_INV_SQRT_2, UE_INV_SQRT_2), 1e-3f));
+	TestTrue(TEXT("start not rolled"), Near(Path[0].Up, FVector(0, 0, 1), 1e-3f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomChainTest, "SurfRamps.Geometry.ChainContinuity", SurfTestFlags)
+bool FSurfGeomChainTest::RunTest(const FString&)
+{
+	// Non-zero rolls: a join must not apply A's end roll twice (GetSegmentEnd returns the UN-rolled Up).
+	FSegment A = QuarterCircle();
+	A.Roll1Deg = 30.0f;
+	const TArray<FRampFrame> PA = MakeSegmentPath(A);
+	const FSegmentEnd EndA = GetSegmentEnd(A);
+	const FSegment B = ChainSegment(EndA, EndA.Location + FVector(0, 1500, 800), -20.0f);
+	const TArray<FRampFrame> PB = MakeSegmentPath(B);
+	const FRampFrame& L = PA.Last();
+	const FRampFrame& F = PB[0];
+	TestTrue(TEXT("join Location"), Near(L.Location, F.Location));
+	TestTrue(TEXT("join Forward"), Near(L.Forward, F.Forward));
+	TestTrue(TEXT("join Right"), Near(L.Right, F.Right));
+	TestTrue(TEXT("join Up"), Near(L.Up, F.Up));
+	TestTrue(TEXT("B is tangent-continuous"), Near(B.T0, A.T1));
+	// Cross-sections at the join are identical.
+	const FProfile Prism = MakePrismProfile(55.0f, 400.0f);
+	bool bSame = true;
+	for (const FVector2D& P : Prism.Points)
+	{
+		bSame &= Near(L.Location + L.Right * P.X + L.Up * P.Y, F.Location + F.Right * P.X + F.Up * P.Y);
+	}
+	TestTrue(TEXT("join cross-sections identical"), bSame);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomFreshStartContinuityTest, "SurfRamps.Geometry.FreshStartNoFlip", SurfTestFlags)
+bool FSurfGeomFreshStartContinuityTest::RunTest(const FString&)
+{
+	// A fresh ramp drawn steeply up (or down) along +X, with the player facing +X: the start Up must
+	// not turn 180 degrees as the pitch crosses the near-vertical fallback threshold.
+	for (const float Sign : { 1.0f, -1.0f })
+	{
+		FVector Prev = FVector::ZeroVector;
+		for (float Pitch = 60.0f; Pitch <= 89.5f; Pitch += 0.5f)
+		{
+			const float P = FMath::DegreesToRadians(Pitch);
+			const FVector T(FMath::Cos(P), 0.0f, Sign * FMath::Sin(P));
+			const FVector Up = MakeFreshStartUp(T, FVector(1, 0, 0));
+			if (!Prev.IsZero())
+			{
+				TestTrue(*FString::Printf(TEXT("no Up flip at pitch %.1f (sign %.0f)"), Pitch, Sign), (Prev | Up) > 0.9f);
+			}
+			Prev = Up;
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomStartFramesTest, "SurfRamps.Geometry.StartFrames", SurfTestFlags)
+bool FSurfGeomStartFramesTest::RunTest(const FString&)
+{
+	TestTrue(TEXT("fresh flat start: Up is world up"),
+		Near(MakeFreshStartUp(FVector(1, 0, 0), FVector(0, 1, 0)), FVector(0, 0, 1)));
+	const FVector VUp = MakeFreshStartUp(FVector(0, 0, 1), FVector(1, 0, 0));
+	TestTrue(TEXT("fresh vertical start: finite"), IsFiniteVec(VUp));
+	TestTrue(TEXT("fresh vertical start: unit"), FMath::IsNearlyEqual(VUp.Size(), 1.0, 1e-3));
+	TestTrue(TEXT("fresh vertical start: perpendicular"), FMath::Abs(VUp.Z) < 1e-3f);
+
+	const FVector Walls[] = { FVector(0, -1, 0), FVector(0, -0.97, 0.25).GetSafeNormal(), FVector(0, -0.97, -0.25).GetSafeNormal() };
+	for (const FVector& N : Walls)
+	{
+		for (const FVector& T0 : { FVector(1, 0, 0), FVector(-1, 0, 0) })
+		{
+			const FWallStart W = MakeWallStart(N, T0);
+			const FVector Right = FVector::CrossProduct(W.StartUp, T0);
+			const FVector FaceDir = W.bMirrored ? -Right : Right;
+			TestTrue(*FString::Printf(TEXT("wall N=%s T0=%s: Up.Z >= 0"), *N.ToString(), *T0.ToString()), W.StartUp.Z >= -1e-3f);
+			TestTrue(*FString::Printf(TEXT("wall N=%s T0=%s: face slopes away from wall"), *N.ToString(), *T0.ToString()), (FaceDir | N) > 0.5f);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomDegenerateTest, "SurfRamps.Geometry.Degenerate", SurfTestFlags)
+bool FSurfGeomDegenerateTest::RunTest(const FString&)
+{
+	FSegment S;
+	S.T0 = FVector(1, 0, 0);
+	S.T1 = FVector(1, 0, 0);
+	S.StartUp = FVector(0, 0, 1);
+	S.P1 = S.P0; // zero length
+	const TArray<FRampFrame> Path = MakeSegmentPath(S);
+	bool bFinite = true;
+	for (const FRampFrame& F : Path) { bFinite &= IsFiniteVec(F.Location) && IsFiniteVec(F.Forward) && IsFiniteVec(F.Right) && IsFiniteVec(F.Up); }
+	TestTrue(TEXT("zero-length segment frames are finite"), bFinite);
+	const FMeshData M = Sweep(MakePrismProfile(55.0f, 400.0f), Path);
+	bool bMeshFinite = true;
+	for (const FVector& V : M.Vertices) { bMeshFinite &= IsFiniteVec(V); }
+	TestTrue(TEXT("zero-length sweep has no NaN"), bMeshFinite);
+	TestTrue(TEXT("ArcEndTangent of zero chord returns T0"), Near(ArcEndTangent(FVector::ZeroVector, S.T0, FVector::ZeroVector), S.T0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomSweepCapsTest, "SurfRamps.Geometry.SweepCaps", SurfTestFlags)
+bool FSurfGeomSweepCapsTest::RunTest(const FString&)
+{
+	const FProfile P = MakePrismProfile(55.0f, 400.0f);
+	const TArray<FRampFrame> Path = MakeStraightPath(2000.0f, 0.0f, 0.0f);
+	const int32 With = Sweep(P, Path).Triangles.Num() / 3;
+	const int32 Without = Sweep(P, Path, false, false).Triangles.Num() / 3;
+	TestEqual(TEXT("caps add 2*(NP-2) triangles"), With - Without, 2 * (P.Points.Num() - 2));
+	return true;
+}
