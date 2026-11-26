@@ -104,6 +104,41 @@ namespace SurfRampGeometry
 	};
 	FWallStart MakeWallStart(const FVector& WallNormal, const FVector& T0);
 
+	// --- Placement (what the hologram uses) ----------------------------------------------------
+
+	// Drawing-plane normal: the plane contains tangent T and is turned about T to face the camera
+	// (ViewDir with its T component removed). Fallback when looking along T.
+	FVector DrawPlaneNormal(const FVector& T, const FVector& ViewDir, const FVector& Fallback = FVector::UpVector);
+
+	// Aim ray onto plane (P, N). If the ray is parallel to the plane or the hit is behind the ray
+	// start (or beyond MaxReach), returns the point MaxReach along the ray instead.
+	FVector AimOnPlane(const FVector& RayStart, const FVector& RayDir, const FVector& P, const FVector& N, float MaxReach = 6000.0f);
+
+	enum class ESegmentError : uint8 { None, TooShort, TooLong, BendTooSharp };
+
+	// Chord length in [MinChord, MaxChord], bend <= MaxBendDeg, and the end not behind the start.
+	ESegmentError ValidateSegment(const FSegment& S, float MinChord = 200.0f, float MaxChord = 6000.0f, float MaxBendDeg = 180.0f);
+
+	// Arc length of the sampled segment (cm).
+	float SegmentLength(const FSegment& S, float SampleSpacing = 100.0f);
+
+	// The end to chain from when extending a segment backwards from its START: location P0, tangent
+	// -T0, the start's un-rolled Up, roll negated (same physical bank). A one-sided ramp chained from
+	// here must flip bMirrored to keep its face on the same side.
+	FSegmentEnd ReverseStart(const FSegment& S);
+
+	// The ramp's cross-section choice (variant + size + which side a one-sided face is on).
+	struct FRampShape
+	{
+		bool  bOneSided = false;
+		float FaceAngleDeg = 55.0f;
+		float Height = 400.0f;
+		bool  bMirrored = false;
+	};
+
+	// The full ramp mesh for one segment (what the buildable and the hologram preview both render).
+	FMeshData MakeRampMesh(const FRampShape& Shape, const FSegment& S, bool bCapStart = true, bool bCapEnd = true);
+
 	// Sweep Profile along Path: one flat-shaded strip per profile edge (welded along the path), plus
 	// fan-triangulated end caps (profiles here are star-shaped from point 0), each optional so chained
 	// joins can omit them. Triangles are wound for UE's convention (front face where (C-A)x(B-A)

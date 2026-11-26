@@ -353,3 +353,64 @@ namespace SurfRampGeometry
 		return M;
 	}
 }
+
+// --- Placement ---------------------------------------------------------------------------------
+namespace SurfRampGeometry
+{
+	FVector DrawPlaneNormal(const FVector& T, const FVector& ViewDir, const FVector& Fallback)
+	{
+		const FVector Tn = T.GetSafeNormal();
+		const FVector N = ViewDir - FVector::DotProduct(ViewDir, Tn) * Tn;
+		return N.SizeSquared() < 1e-6 ? Fallback.GetSafeNormal() : N.GetUnsafeNormal();
+	}
+
+	FVector AimOnPlane(const FVector& RayStart, const FVector& RayDir, const FVector& P, const FVector& N, float MaxReach)
+	{
+		const FVector D = RayDir.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		const FVector Clamped = RayStart + D * MaxReach;
+		const double Denom = FVector::DotProduct(D, N);
+		if (FMath::Abs(Denom) < 1e-4) { return Clamped; }
+		const double T = FVector::DotProduct(P - RayStart, N) / Denom;
+		if (T < 0.0 || T > MaxReach) { return Clamped; }
+		return RayStart + D * T;
+	}
+
+	ESegmentError ValidateSegment(const FSegment& S, float MinChord, float MaxChord, float MaxBendDeg)
+	{
+		const FVector Chord = S.P1 - S.P0;
+		const float Len = Chord.Size();
+		if (Len < MinChord) { return ESegmentError::TooShort; }
+		if (Len > MaxChord) { return ESegmentError::TooLong; }
+		// End behind the start: the arc rule would need more than a half circle (and acos of the
+		// tangents underestimates that), so reject on the chord direction itself.
+		if (FVector::DotProduct(Chord / Len, S.T0.GetSafeNormal()) < -1e-3) { return ESegmentError::BendTooSharp; }
+		const double Bend = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(S.T0.GetSafeNormal(), S.T1.GetSafeNormal()), -1.0, 1.0)));
+		if (Bend > MaxBendDeg + 0.5) { return ESegmentError::BendTooSharp; }
+		return ESegmentError::None;
+	}
+
+	float SegmentLength(const FSegment& S, float SampleSpacing)
+	{
+		const TArray<FRampFrame> Path = MakeSegmentPath(S, SampleSpacing);
+		return Path.Num() > 0 ? Path.Last().Distance : 0.0f;
+	}
+
+	FSegmentEnd ReverseStart(const FSegment& S)
+	{
+		const FVector T0 = S.T0.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		FSegmentEnd E;
+		E.Location = S.P0;
+		E.Tangent = -T0;
+		E.UpNoRoll = Orthogonalize(S.StartUp, T0, FVector::UpVector);
+		E.RollDeg = -S.Roll0Deg;
+		return E;
+	}
+
+	FMeshData MakeRampMesh(const FRampShape& Shape, const FSegment& S, bool bCapStart, bool bCapEnd)
+	{
+		const FProfile Profile = Shape.bOneSided
+			? MakeHalfPrismProfile(Shape.FaceAngleDeg, Shape.Height, Shape.bMirrored)
+			: MakePrismProfile(Shape.FaceAngleDeg, Shape.Height);
+		return Sweep(Profile, MakeSegmentPath(S), bCapStart, bCapEnd);
+	}
+}
