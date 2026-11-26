@@ -32,6 +32,9 @@ public:
 	virtual int32 GetBaseCostMultiplier() const override;
 	virtual void SerializeConstructMessage(FArchive& Ar, FNetConstructionID Id) override;
 	virtual void SetPlacementMaterialState(EHologramMaterialState MaterialState) override;
+	/** Right-click: step back (End -> Height -> Start) and stop chaining. */
+	virtual bool IsChanged() const override;
+	virtual bool HandleReset() override;
 
 protected:
 	virtual void CheckValidPlacement() override;
@@ -47,6 +50,9 @@ private:
 	bool GetView(const FHitResult& Hit, FVector& OutLoc, FVector& OutDir) const;
 	void UpdateEnd(const FVector& ViewLoc, const FVector& ViewDir);
 	void UpdatePreview(bool bShowSegment);
+	/** Start/Height steps: a short stub of the ramp at the start so the player sees where it begins. */
+	void ShowMarker(const FVector& At, const FVector& Dir, const FVector& Up);
+	bool IsRollModifierDown() const;
 	void ChainFrom(const SurfRampGeometry::FSegmentEnd& End, bool bMirrored);
 
 	UPROPERTY()

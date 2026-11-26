@@ -118,3 +118,14 @@ bool FSurfPlaceRampMeshTest::RunTest(const FString&)
 	TestTrue(TEXT("one-sided = mirrored half-prism sweep (verts)"), M1.Vertices.Num() > 0 && NearV(M1.Vertices[0], H1.Vertices[0]) && NearV(M1.Vertices.Last(), H1.Vertices.Last()));
 	return true;
 }
+
+// Build cost and dismantle refund share one formula: 1 Concrete per 4 m (min 1) x 1/2/4 for S/M/L.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfPlaceCostTest, "SurfRamps.Placement.CostUnits", PlacementTestFlags)
+bool FSurfPlaceCostTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("short small ramp costs at least 1"), CostUnits(150.0f, 200.0f), 1);
+	TestEqual(TEXT("20 m small = 5"), CostUnits(2000.0f, 200.0f), 5);
+	TestEqual(TEXT("20 m medium = 10"), CostUnits(2000.0f, 400.0f), 10);
+	TestEqual(TEXT("60 m large = 60"), CostUnits(6000.0f, 800.0f), 60);
+	return true;
+}

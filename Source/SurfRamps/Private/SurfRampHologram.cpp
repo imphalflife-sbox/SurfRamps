@@ -7,6 +7,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
+#include "InputCoreTypes.h"
 
 using namespace SurfRampGeometry;
 
@@ -167,6 +168,59 @@ void ASurfRampHologram::UpdatePreview(bool bShowSegment)
 	SetPlacementMaterialState(GetHologramMaterialState());
 }
 
+void ASurfRampHologram::ShowMarker(const FVector& At, const FVector& Dir, const FVector& Up)
+{
+	// A 2 m stub of the actual ramp shape, built in the hologram's local space (actor sits at At).
+	FSegment Stub;
+	Stub.P0 = FVector::ZeroVector;
+	Stub.T0 = Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	Stub.P1 = Stub.T0 * 200.0f;
+	Stub.T1 = Stub.T0;
+	Stub.StartUp = Up;
+	if (mPreview == nullptr) { return; }
+	mPreview->ClearAllMeshSections();
+	const FMeshData Mesh = MakeRampMesh(GetShape(), Stub);
+	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
+		TArray<FLinearColor>(), TArray<FProcMeshTangent>(), /*bCreateCollision*/ false);
+	SetPlacementMaterialState(GetHologramMaterialState());
+}
+
+bool ASurfRampHologram::IsRollModifierDown() const
+{
+	if (const APawn* Pawn = GetConstructionInstigator())
+	{
+		if (const APlayerController* PC = Cast<APlayerController>(Pawn->GetController()))
+		{
+			return PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl);
+		}
+	}
+	return false;
+}
+
+bool ASurfRampHologram::IsChanged() const
+{
+	return mStep != EStep::Start || mChain.IsSet();
+}
+
+bool ASurfRampHologram::HandleReset()
+{
+	// Any reset ends a chain and forgets the "just built" end so a respawned hologram starts fresh.
+	GLastBuiltEnd.Reset();
+	mPendingChain.Reset();
+	if (mStep == EStep::End && !mChain.IsSet() && mWallNormal.IsZero())
+	{
+		mStep = EStep::Height; // fresh ground ramp: back to adjusting the start height
+		return true;
+	}
+	mChain.Reset();
+	mStep = EStep::Start;
+	mHasStart = false;
+	mScrollOffset = 0.0f;
+	mEndRoll = 0.0f;
+	UpdatePreview(false);
+	return true;
+}
+
 void ASurfRampHologram::SetHologramLocationAndRotation(const FHitResult& HitResult)
 {
 	if (mPendingChain.IsSet())
@@ -213,8 +267,31 @@ void ASurfRampHologram::SetHologramLocationAndRotation(const FHitResult& HitResu
 			Loc = mStart;
 			mHasStart = true;
 		}
+		if (!mHasStart)
+		{
+			UpdatePreview(false); // nothing to start from (e.g. aiming at the sky): keep the last location
+			break;
+		}
 		SetActorLocationAndRotation(Loc, FRotator::ZeroRotator);
-		UpdatePreview(false);
+		// Show a short stub of the ramp where it will start (continuing an end: along that end).
+		FVector ViewFlat(ViewDir.X, ViewDir.Y, 0.0f);
+		ViewFlat = ViewFlat.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		if (mSnapCandidate.IsSet())
+		{
+			ShowMarker(Loc, mSnapCandidate->Tangent, mSnapCandidate->UpNoRoll);
+		}
+		else if (!mWallNormal.IsZero())
+		{
+			FVector Along = FVector::CrossProduct(mWallNormal, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, ViewFlat);
+			if ((Along | ViewFlat) < 0.0) { Along = -Along; }
+			const FWallStart W = MakeWallStart(mWallNormal, Along);
+			mMirrored = W.bMirrored;
+			ShowMarker(Loc, Along, W.StartUp);
+		}
+		else
+		{
+			ShowMarker(Loc, ViewFlat, MakeFreshStartUp(ViewFlat, ViewFlat));
+		}
 		break;
 	}
 	case EStep::Height:
@@ -224,7 +301,7 @@ void ASurfRampHologram::SetHologramLocationAndRotation(const FHitResult& HitResu
 		const FVector P = AimOnPlane(ViewLoc, ViewDir, mStart, Facing, MaxReach);
 		mStart.Z = FMath::Max<double>(P.Z, mGroundZ);
 		SetActorLocationAndRotation(mStart, FRotator::ZeroRotator);
-		UpdatePreview(false);
+		ShowMarker(mStart, Facing, MakeFreshStartUp(Facing, Facing));
 		break;
 	}
 	case EStep::End:
@@ -275,9 +352,17 @@ bool ASurfRampHologram::DoMultiStepPlacement(bool bIsInputFromARelease)
 
 void ASurfRampHologram::Scroll(int32 Delta)
 {
+	// The build gun has a single wheel input. End step: wheel nudges the end point, Ctrl+wheel banks
+	// it. Before that: wheel flips a one-sided ramp's face.
 	if (mStep == EStep::End)
 	{
-		mScrollOffset += Delta * ScrollStep;
+		if (IsRollModifierDown()) { mEndRoll += Delta * RollStep; }
+		else { mScrollOffset += Delta * ScrollStep; }
+		return;
+	}
+	if (Delta != 0 && GetShape().bOneSided && mWallNormal.IsZero())
+	{
+		mMirrored = !mMirrored;
 		return;
 	}
 	Super::Scroll(Delta);
@@ -302,9 +387,7 @@ void ASurfRampHologram::ScrollRotate(int32 Delta, int32 Step)
 int32 ASurfRampHologram::GetBaseCostMultiplier() const
 {
 	if (mStep != EStep::End) { return 1; }
-	const int32 Lengths = FMath::Max(1, FMath::RoundToInt(SegmentLength(mSeg) / 400.0f)); // 1 per 4 m
-	const int32 Size = FMath::Max(1, FMath::RoundToInt(GetShape().Height / 200.0f));       // S/M/L = 1/2/4
-	return Lengths * Size;
+	return CostUnits(SegmentLength(mSeg), GetShape().Height); // same formula as the dismantle refund
 }
 
 void ASurfRampHologram::SerializeConstructMessage(FArchive& Ar, FNetConstructionID Id)

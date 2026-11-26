@@ -24,10 +24,11 @@ Fill in a **Result** line for each section. If something is wrong, the most usef
    from it. Look at it **from the side** to bend it up or down, and **from above** to turn it.
 5. Try a segment that's too short (under 2 m), too long (over 60 m), or bent back behind its start.
    The hologram should turn red, and clicking shouldn't build anything.
-6. Put the build gun away and take it out again: this should start a fresh ramp.
-- Also note **which input does what**. The intent is that the wheel nudges the end point and the
-  rotate input (whatever rotates buildings normally) banks the end. If they're swapped or
-  unreachable, say so.
+6. Right-click while chaining: this should stop the chain and let you start a fresh ramp.
+- **Controls:** before drawing, a short grey stub shows where the ramp starts. While drawing,
+  the **wheel** nudges the end point and **Ctrl+wheel** banks (rolls) the end. **Right-click**
+  steps back: end -> height -> start, which also stops a chain. Say if any of these do
+  something else.
 - **Result:**
 
 ## 3. Going vertical
@@ -40,8 +41,7 @@ Fill in a **Result** line for each section. If something is wrong, the most usef
 ## 4. Walls and one-sided ramps
 - Pick a One-Sided ramp and click on a wall, such as a foundation wall. The first segment runs along
   the wall, its flat back flush against it, with the face sloping away.
-- Before you click the start: does the rotate input flip which side the face is on (for a
-  ground start)?
+- Before you click a ground start, does the **wheel** flip which side the face is on?
 - Surf the wall ramp.
 - **Result:**
 

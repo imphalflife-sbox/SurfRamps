@@ -24,6 +24,8 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;
 	virtual bool DoesContainLightweightInstances_Native() const override { return false; }
+	/** Refund what the segment cost to build (same formula as the hologram's cost multiplier). */
+	virtual int32 GetDismantleRefundReturnsMultiplier() const override;
 
 	/** Set the segment in WORLD space (the actor must already be at WorldSeg.P0, identity rotation). */
 	void SetSegment(const SurfRampGeometry::FSegment& WorldSeg, bool bMirrored);

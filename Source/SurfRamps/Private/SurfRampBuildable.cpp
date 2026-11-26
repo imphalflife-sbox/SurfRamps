@@ -127,6 +127,11 @@ FSegmentEnd ASurfRampBuildable::GetOpenEnd(bool bEnd) const
 	return bEnd ? GetSegmentEnd(S) : ReverseStart(S);
 }
 
+int32 ASurfRampBuildable::GetDismantleRefundReturnsMultiplier() const
+{
+	return CostUnits(SegmentLength(GetLocalSegment()), mProfileHeight);
+}
+
 FMeshData ASurfRampBuildable::BuildMeshFromState(const FSegment& LocalSeg, const FRampShape& Shape)
 {
 	return MakeRampMesh(Shape, LocalSeg);

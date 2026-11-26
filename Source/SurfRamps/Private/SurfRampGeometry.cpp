@@ -414,3 +414,13 @@ namespace SurfRampGeometry
 		return Sweep(Profile, MakeSegmentPath(S), bCapStart, bCapEnd);
 	}
 }
+
+namespace SurfRampGeometry
+{
+	int32 CostUnits(float Length, float Height)
+	{
+		const int32 Lengths = FMath::Max(1, FMath::RoundToInt(Length / 400.0f));
+		const int32 Size = FMath::Max(1, FMath::RoundToInt(Height / 200.0f));
+		return Lengths * Size;
+	}
+}
