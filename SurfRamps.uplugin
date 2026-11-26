@@ -1,11 +1,11 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "0.0.1",
-	"SemVersion": "0.0.1",
+	"VersionName": "0.1.0",
+	"SemVersion": "0.1.0",
 	"GameVersion": ">=491125",
 	"FriendlyName": "Surf Ramps",
-	"Description": "Buildable surf ramps for Half-Life Movement. EARLY TEST BUILD: only the Surf.SpawnTestRamp console command, no buildables yet.",
+	"Description": "Buildable surf ramps for Half-Life Movement. Six buildable surf ramps (two-sided and one-sided, 2/4/8 m) drawn as free 3D splines with the build gun. Surf.SpawnTestRamp remains as a debug tool.",
 	"Category": "Modding",
 	"CreatedBy": "imphalflife",
 	"CreatedByURL": "",
@@ -16,7 +16,7 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
-	"RequiredOnRemote": false,
+	"RequiredOnRemote": true,
 	"Modules": [
 		{
 			"Name": "SurfRamps",
