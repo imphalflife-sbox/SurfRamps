@@ -1,4 +1,5 @@
 #include "SurfRampBuildable.h"
+#include "SurfRampHologram.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/Material.h"
 #include "Net/UnrealNetwork.h"
@@ -152,6 +153,7 @@ void ASurfRampBuildable::RebuildMesh()
 		mProfileHeight = Height; \
 		mDisplayName = Name; \
 		mDescription = Desc; \
+		mHologramClass = ASurfRampHologram::StaticClass(); \
 	}
 
 SURF_RAMP_VARIANT(ASurfRamp_TwoSided_S, false, 200.0f, LOCTEXT("TwoS", "Surf Ramp (Two-Sided, Small)"),  LOCTEXT("TwoSD", "A 2 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
