@@ -1,0 +1,165 @@
+#include "SurfRampBuildable.h"
+#include "ProceduralMeshComponent.h"
+#include "Materials/Material.h"
+#include "Net/UnrealNetwork.h"
+
+#define LOCTEXT_NAMESPACE "SurfRamps"
+
+using namespace SurfRampGeometry;
+
+ASurfRampBuildable::ASurfRampBuildable(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	mRampMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("RampMesh"));
+	if (RootComponent)
+	{
+		mRampMesh->SetupAttachment(RootComponent);
+	}
+	else
+	{
+		SetRootComponent(mRampMesh);
+	}
+	SetupRampMeshComponent(mRampMesh, true);
+}
+
+void ASurfRampBuildable::SetupRampMeshComponent(UProceduralMeshComponent* Mesh, bool bCollision)
+{
+	if (Mesh == nullptr) { return; }
+	// Collide against the exact render triangles (one welded trimesh), as proven by the spike.
+	Mesh->bUseComplexAsSimpleCollision = true;
+	Mesh->bUseAsyncCooking = false;
+	Mesh->SetCanEverAffectNavigation(false);
+	if (bCollision)
+	{
+		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		Mesh->SetCollisionObjectType(ECC_WorldStatic);
+		// Block everything: HL's surf floor trace uses ECC_Visibility, the player capsule uses Pawn.
+		Mesh->SetCollisionResponseToAllChannels(ECR_Block);
+		// A surf ramp is never a floor: no landing on faces, ridge or joins.
+		Mesh->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.0f));
+	}
+	else
+	{
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+}
+
+void ASurfRampBuildable::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ASurfRampBuildable, mP0);
+	DOREPLIFETIME(ASurfRampBuildable, mT0);
+	DOREPLIFETIME(ASurfRampBuildable, mP1);
+	DOREPLIFETIME(ASurfRampBuildable, mT1);
+	DOREPLIFETIME(ASurfRampBuildable, mStartUp);
+	DOREPLIFETIME(ASurfRampBuildable, mRoll0);
+	DOREPLIFETIME(ASurfRampBuildable, mRoll1);
+	DOREPLIFETIME(ASurfRampBuildable, mMirrored);
+}
+
+void ASurfRampBuildable::BeginPlay()
+{
+	Super::BeginPlay();
+	RebuildMesh();
+}
+
+void ASurfRampBuildable::OnRep_Segment()
+{
+	RebuildMesh();
+}
+
+FRampShape ASurfRampBuildable::GetShape() const
+{
+	FRampShape Shape;
+	Shape.bOneSided = mOneSided;
+	Shape.FaceAngleDeg = mFaceAngleDeg;
+	Shape.Height = mProfileHeight;
+	Shape.bMirrored = mMirrored;
+	return Shape;
+}
+
+FSegment ASurfRampBuildable::GetLocalSegment() const
+{
+	FSegment S;
+	S.P0 = mP0;
+	S.T0 = mT0;
+	S.P1 = mP1;
+	S.T1 = mT1;
+	S.StartUp = mStartUp;
+	S.Roll0Deg = mRoll0;
+	S.Roll1Deg = mRoll1;
+	return S;
+}
+
+void ASurfRampBuildable::SetSegment(const FSegment& WorldSeg, bool bMirrored)
+{
+	const FTransform& X = GetActorTransform();
+	mP0 = X.InverseTransformPosition(WorldSeg.P0);
+	mP1 = X.InverseTransformPosition(WorldSeg.P1);
+	mT0 = X.InverseTransformVectorNoScale(WorldSeg.T0);
+	mT1 = X.InverseTransformVectorNoScale(WorldSeg.T1);
+	mStartUp = X.InverseTransformVectorNoScale(WorldSeg.StartUp);
+	mRoll0 = WorldSeg.Roll0Deg;
+	mRoll1 = WorldSeg.Roll1Deg;
+	mMirrored = bMirrored;
+	if (HasActorBegunPlay())
+	{
+		RebuildMesh();
+	}
+}
+
+FSegment ASurfRampBuildable::GetWorldSegment() const
+{
+	const FTransform& X = GetActorTransform();
+	FSegment S = GetLocalSegment();
+	S.P0 = X.TransformPosition(S.P0);
+	S.P1 = X.TransformPosition(S.P1);
+	S.T0 = X.TransformVectorNoScale(S.T0);
+	S.T1 = X.TransformVectorNoScale(S.T1);
+	S.StartUp = X.TransformVectorNoScale(S.StartUp);
+	return S;
+}
+
+FSegmentEnd ASurfRampBuildable::GetOpenEnd(bool bEnd) const
+{
+	const FSegment S = GetWorldSegment();
+	return bEnd ? GetSegmentEnd(S) : ReverseStart(S);
+}
+
+FMeshData ASurfRampBuildable::BuildMeshFromState(const FSegment& LocalSeg, const FRampShape& Shape)
+{
+	return MakeRampMesh(Shape, LocalSeg);
+}
+
+void ASurfRampBuildable::RebuildMesh()
+{
+	if (mRampMesh == nullptr) { return; }
+	const FMeshData Mesh = BuildMeshFromState(GetLocalSegment(), GetShape());
+	const TArray<FLinearColor> NoColors;
+	const TArray<FProcMeshTangent> NoTangents;
+	mRampMesh->ClearAllMeshSections();
+	mRampMesh->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
+		NoColors, NoTangents, /*bCreateCollision*/ true);
+	mRampMesh->SetMaterial(0, UMaterial::GetDefaultMaterial(MD_Surface));
+}
+
+// --- Variants ------------------------------------------------------------------------------------
+
+#define SURF_RAMP_VARIANT(Class, bOne, Height, Name, Desc) \
+	Class::Class(const FObjectInitializer& OI) : Super(OI) \
+	{ \
+		mOneSided = bOne; \
+		mProfileHeight = Height; \
+		mDisplayName = Name; \
+		mDescription = Desc; \
+	}
+
+SURF_RAMP_VARIANT(ASurfRamp_TwoSided_S, false, 200.0f, LOCTEXT("TwoS", "Surf Ramp (Two-Sided, Small)"),  LOCTEXT("TwoSD", "A 2 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
+SURF_RAMP_VARIANT(ASurfRamp_TwoSided_M, false, 400.0f, LOCTEXT("TwoM", "Surf Ramp (Two-Sided, Medium)"), LOCTEXT("TwoMD", "A 4 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
+SURF_RAMP_VARIANT(ASurfRamp_TwoSided_L, false, 800.0f, LOCTEXT("TwoL", "Surf Ramp (Two-Sided, Large)"),  LOCTEXT("TwoLD", "An 8 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
+SURF_RAMP_VARIANT(ASurfRamp_OneSided_S, true,  200.0f, LOCTEXT("OneS", "Surf Ramp (One-Sided, Small)"),  LOCTEXT("OneSD", "A 2 m one-sided surf ramp with a flat back for walls."))
+SURF_RAMP_VARIANT(ASurfRamp_OneSided_M, true,  400.0f, LOCTEXT("OneM", "Surf Ramp (One-Sided, Medium)"), LOCTEXT("OneMD", "A 4 m one-sided surf ramp with a flat back for walls."))
+SURF_RAMP_VARIANT(ASurfRamp_OneSided_L, true,  800.0f, LOCTEXT("OneL", "Surf Ramp (One-Sided, Large)"),  LOCTEXT("OneLD", "An 8 m one-sided surf ramp with a flat back for walls."))
+
+#undef SURF_RAMP_VARIANT
+#undef LOCTEXT_NAMESPACE
