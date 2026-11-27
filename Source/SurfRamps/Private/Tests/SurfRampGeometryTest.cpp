@@ -349,3 +349,48 @@ bool FSurfGeomTrimSweepTest::RunTest(const FString&)
 	TestTrue(TEXT("all vertices on the ramp surface"), bOnSurface);
 	return true;
 }
+
+// Placement rule: a ramp never rolls about its direction of travel. Right stays horizontal, so the
+// ridge points up (faces keep their true slope) -- even on a path that climbs and turns at once.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomUprightTest, "SurfRamps.Geometry.UprightFrames", SurfTestFlags)
+bool FSurfGeomUprightTest::RunTest(const FString&)
+{
+	FSegment S;
+	S.T0 = FVector(1, 0, 0);
+	S.P1 = FVector(2000, 2000, 1500); // climbing turn: rotation-minimizing frames would roll here
+	S.T1 = ArcEndTangent(S.P0, S.T0, S.P1);
+	S.StartUp = FVector(0, 0, 1);
+	const TArray<FRampFrame> Path = MakeSegmentPath(S);
+	bool bRightFlat = true, bUp = true;
+	for (const FRampFrame& F : Path)
+	{
+		bRightFlat &= FMath::Abs(F.Right.Z) < 1e-3f;
+		if (FMath::Abs(F.Forward.Z) < 0.99f) { bUp &= F.Up.Z > 0.0f; }
+	}
+	TestTrue(TEXT("Right stays horizontal (no roll)"), bRightFlat);
+	TestTrue(TEXT("ridge points up while not vertical"), bUp);
+
+	// Over the top (past vertical): stays rolled-free and comes out upside down, continuously.
+	FSegment Over;
+	Over.T0 = FVector(1, 0, 0);
+	Over.P1 = FVector(0, 300, 2000); // half-circle up and back, with a sideways drift
+	Over.T1 = ArcEndTangent(Over.P0, Over.T0, Over.P1);
+	Over.StartUp = FVector(0, 0, 1);
+	const TArray<FRampFrame> P2 = MakeSegmentPath(Over);
+	bool bFlat2 = true, bSmooth = true;
+	for (int32 i = 0; i < P2.Num(); ++i)
+	{
+		bFlat2 &= FMath::Abs(P2[i].Right.Z) < 1e-3f;
+		if (i > 0) { bSmooth &= (P2[i - 1].Right | P2[i].Right) > 0.5f; }
+	}
+	TestTrue(TEXT("over the top: Right stays horizontal"), bFlat2);
+	TestTrue(TEXT("over the top: no sudden flip"), bSmooth);
+	// A loop drawn exactly through vertical comes out upside down (a drifting one turns around instead).
+	FSegment Loop;
+	Loop.T0 = FVector(1, 0, 0);
+	Loop.P1 = FVector(0, 0, 2000);
+	Loop.T1 = ArcEndTangent(Loop.P0, Loop.T0, Loop.P1);
+	Loop.StartUp = FVector(0, 0, 1);
+	TestTrue(TEXT("true vertical loop: ends upside down"), MakeSegmentPath(Loop).Last().Up.Z < 0.0f);
+	return true;
+}

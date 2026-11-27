@@ -195,7 +195,16 @@ namespace SurfRampGeometry
 
 			TArray<FRampFrame> Out;
 			Out.Reserve(N + 1);
-			FVector Up = Orthogonalize(S.StartUp, T0, FVector::UpVector);
+			// Upright frames (placement rule): a ramp never rolls about its direction of travel. Right is
+			// always the HORIZONTAL direction perpendicular to Forward, so the ridge points up and the
+			// faces keep their true slope. Its sign is kept continuous along the path (and chosen at the
+			// start to agree with StartUp, so chained segments join exactly); going past vertical
+			// therefore turns the ramp upside down smoothly. At exactly-vertical samples Right is
+			// undefined, so the previous one is kept.
+			const FVector StartUp = Orthogonalize(S.StartUp, T0, FVector::UpVector);
+			FVector PrevRight = FVector::CrossProduct(StartUp, T0); // fallback if the path starts vertical
+			PrevRight.Z = 0.0;
+			PrevRight = PrevRight.GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
 			for (int32 i = 0; i <= N; ++i)
 			{
 				const double T = static_cast<double>(i) / N;
@@ -206,25 +215,23 @@ namespace SurfRampGeometry
 				{
 					const FRampFrame& Prev = Out.Last();
 					F.Distance = Prev.Distance + (F.Location - Prev.Location).Size();
-					// Double reflection: rotation-minimizing transport of Up from Prev to F.
-					const FVector V1 = F.Location - Prev.Location;
-					const double C1 = V1.SizeSquared();
-					FVector UpL = Up, TL = Prev.Forward;
-					if (C1 > 1e-6)
-					{
-						UpL = Up - (2.0 / C1) * FVector::DotProduct(V1, Up) * V1;
-						TL = Prev.Forward - (2.0 / C1) * FVector::DotProduct(V1, Prev.Forward) * V1;
-					}
-					const FVector V2 = F.Forward - TL;
-					const double C2 = V2.SizeSquared();
-					if (C2 > 1e-12)
-					{
-						UpL = UpL - (2.0 / C2) * FVector::DotProduct(V2, UpL) * V2;
-					}
-					Up = Orthogonalize(UpL, F.Forward, Up);
 				}
-				F.Up = Up;
-				F.Right = FVector::CrossProduct(F.Up, F.Forward);
+				FVector Right = FVector::CrossProduct(FVector::UpVector, F.Forward); // horizontal, perpendicular
+				if (Right.SizeSquared() > 1e-6)
+				{
+					Right = Right.GetUnsafeNormal();
+					const bool bAgree = i == 0
+						? FVector::DotProduct(FVector::CrossProduct(F.Forward, Right), StartUp) >= 0.0
+						: FVector::DotProduct(Right, PrevRight) >= 0.0;
+					if (!bAgree) { Right = -Right; }
+				}
+				else
+				{
+					Right = PrevRight; // vertical sample: horizontal and perpendicular to Forward already
+				}
+				F.Right = Right;
+				F.Up = FVector::CrossProduct(F.Forward, F.Right);
+				PrevRight = Right;
 				Out.Add(F);
 			}
 			return Out;
