@@ -132,6 +132,7 @@ bool ASurfRampHologram::GetView(FVector& OutLoc, FVector& OutDir) const
 
 void ASurfRampHologram::ChainFrom(const FSegmentEnd& End, bool bMirrored)
 {
+	mEndSnap.Reset();
 	mChain = End;
 	mMirrored = bMirrored;
 	mWallNormal = FVector::ZeroVector;
@@ -151,7 +152,7 @@ FVector ASurfRampHologram::StartDir() const
 }
 
 bool ASurfRampHologram::FindSnapEnd(const FVector& ViewLoc, const FVector& ViewDir, const FHitResult& Hit,
-	FSegmentEnd& OutEnd, bool& bOutMirrored) const
+	FSegmentEnd& OutEnd, bool& bOutMirrored, const FVector* ExcludeNear) const
 {
 	UWorld* World = GetWorld();
 	if (World == nullptr) { return false; }
@@ -168,6 +169,8 @@ bool ASurfRampHologram::FindSnapEnd(const FVector& ViewLoc, const FVector& ViewD
 	for (int32 i = 0; i < Ends.Num(); ++i)
 	{
 		const FEndInfo& E = Ends[i];
+		// Never snap to the point the segment being drawn starts from.
+		if (ExcludeNear && FVector::DistSquared(E.End.Location, *ExcludeNear) < 25.0f) { continue; }
 		// An end joined to another ramp's end isn't open.
 		bool bJoined = false;
 		for (int32 j = 0; j < Ends.Num() && !bJoined; ++j)
@@ -229,6 +232,24 @@ FVector ASurfRampHologram::AimHeight(const FVector& Base, float MinZ, const FVec
 
 void ASurfRampHologram::RebuildSegment(const FVector& P1)
 {
+	// Joining another ramp's open end: end exactly there, arriving heading into it.
+	if (mEndSnap.IsSet())
+	{
+		const FVector P0 = mChain.IsSet() ? mChain->Location : mStart;
+		FVector T0 = mChain.IsSet() ? mChain->Tangent : StartDir();
+		const bool bFlip = !mChain.IsSet() && FVector::DotProduct(mEndSnap->Location - P0, T0) < 0.0;
+		if (bFlip) { T0 = -T0; }
+		mSeg = FSegment();
+		mSeg.P0 = P0;
+		mSeg.T0 = T0;
+		mSeg.P1 = mEndSnap->Location;
+		mSeg.T1 = -mEndSnap->Tangent;
+		mSeg.StartUp = mChain.IsSet() ? mChain->UpNoRoll : MakeFreshStartUp(T0, mStartView);
+		mSeg.Roll0Deg = mChain.IsSet() ? mChain->RollDeg : 0.0f;
+		mSegMirrored = mChain.IsSet() ? mMirrored : (mMirrored != bFlip);
+		mError = ValidateSegment(mSeg);
+		return;
+	}
 	if (mChain.IsSet())
 	{
 		// Steep ends snap into the vertical plane of the start direction (no twisting climbs).
@@ -312,6 +333,15 @@ void ASurfRampHologram::UpdateFromAim(const FHitResult& HitResult)
 		ChainFrom(mPendingChain->Key, mPendingChain->Value);
 		mPendingChain.Reset();
 	}
+	if (mStopAfterBuild)
+	{
+		// The last segment joined another ramp: that end isn't open, so start a fresh ramp next.
+		mStopAfterBuild = false;
+		mEndSnap.Reset();
+		mChain.Reset();
+		mStep = EStep::Start;
+		UpdatePreview(false);
+	}
 
 	FVector ViewLoc, ViewDir;
 	if (!GetView(ViewLoc, ViewDir)) { return; }
@@ -369,6 +399,22 @@ void ASurfRampHologram::UpdateFromAim(const FHitResult& HitResult)
 	}
 	case EStep::EndPos:
 	{
+		// Aiming near another ramp's open end joins onto it (like the start snap).
+		{
+			const FVector Self = mChain.IsSet() ? mChain->Location : mStart;
+			FSegmentEnd SnapEnd;
+			bool bIgnored = false;
+			if (FindSnapEnd(ViewLoc, ViewDir, HitResult, SnapEnd, bIgnored, &Self))
+			{
+				mEndSnap = SnapEnd;
+				mAimInvalid = false;
+				RebuildSegment(SnapEnd.Location);
+				SetActorLocationAndRotation(mSeg.P0, FRotator::ZeroRotator);
+				UpdatePreview(true);
+				break;
+			}
+			mEndSnap.Reset();
+		}
 		// Click a surface to set where the end is; keep the last preview while aiming at nothing.
 		mAimInvalid = !HitResult.bBlockingHit;
 		if (mAimInvalid) { break; }
@@ -410,6 +456,14 @@ bool ASurfRampHologram::DoMultiStepPlacement(bool bIsInputFromARelease)
 		mStep = EStep::EndPos;
 		return false;
 	case EStep::EndPos:
+		if (mEndSnap.IsSet())
+		{
+			// Joined onto another ramp: build right away (no height step) and stop chaining there.
+			if (mError != ESegmentError::None) { return false; }
+			GLastBuiltEnd.Reset();
+			mStopAfterBuild = true;
+			return true;
+		}
 		if (mAimInvalid) { return false; }
 		mStep = EStep::EndHeight;
 		return false;

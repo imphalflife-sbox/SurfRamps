@@ -65,7 +65,7 @@ private:
 	bool IsModifierDown() const;
 	/** The open ramp end the aim points at (near the aim line, or a hit on a ramp near an end). */
 	bool FindSnapEnd(const FVector& ViewLoc, const FVector& ViewDir, const FHitResult& Hit,
-		SurfRampGeometry::FSegmentEnd& OutEnd, bool& bOutMirrored) const;
+		SurfRampGeometry::FSegmentEnd& OutEnd, bool& bOutMirrored, const FVector* ExcludeNear = nullptr) const;
 	/** Start step: show/arm continuing from a snapped ramp end. */
 	void ShowSnap(const SurfRampGeometry::FSegmentEnd& End, bool bMirrored);
 
@@ -82,6 +82,8 @@ private:
 	float mEndMinZ = -1.0e9f;                  // the end can't go below the floor it was clicked on
 	TOptional<SurfRampGeometry::FSegmentEnd> mChain;          // continuing from a ramp end
 	TOptional<SurfRampGeometry::FSegmentEnd> mSnapCandidate;  // Start step: an open end under the aim
+	TOptional<SurfRampGeometry::FSegmentEnd> mEndSnap;        // EndPos step: joining another ramp's open end
+	bool  mStopAfterBuild = false; // the segment just built joined another ramp: start fresh next update
 	bool  mSnapMirrored = false;
 	TOptional<TPair<SurfRampGeometry::FSegmentEnd, bool>> mPendingChain; // applied next update (after FG constructs)
 	float mStartYaw = 0.0f;      // wheel: start direction turned from the view (deg)

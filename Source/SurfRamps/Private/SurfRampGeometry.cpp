@@ -621,9 +621,24 @@ namespace SurfRampGeometry
 		constexpr double SteepZ = 0.94; // ~70 deg
 		const FVector T = T0.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 		if (FMath::Abs(T.Z) > SteepZ) { return P1; } // starting (near) vertical: any heading is a vertical plane
-		if (FMath::Abs(ArcEndTangent(P0, T, P1).Z) <= SteepZ) { return P1; }
+
+		// Work in the start's vertical plane (heading H, up Z): x along H, z up. Sideways drift is dropped.
 		const FVector H = FVector(T.X, T.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 		const FVector D = P1 - P0;
-		return P0 + H * FVector::DotProduct(D, H) + FVector::UpVector * D.Z; // drop the sideways drift
+		const double X = FVector::DotProduct(D, H), Z = D.Z;
+		const double C = FMath::Sqrt(FMath::Max(0.0, 1.0 - T.Z * T.Z)), S = T.Z; // cos/sin of the start pitch
+		const double Dot = C * X + S * Z, Cross = C * Z - S * X; // chord vs start direction (Cross>0: turning up)
+		if (FMath::Abs(Cross) < 1e-3) { return P1; } // straight: never reaches vertical
+		const double Phi = FMath::Atan2(Cross, Dot); // half the turn of the circular arc
+		if (FMath::Abs(Phi) > FMath::DegreesToRadians(100.0)) { return P1; } // end far behind: left to validation
+		const double EndPitch = FMath::Asin(S) + 2.0 * Phi;
+		const bool bSteep = FMath::Abs(FMath::Sin(EndPitch)) > SteepZ || FMath::Abs(EndPitch) > UE_HALF_PI;
+		if (!bSteep) { return P1; }
+		// Same circle (tangent to T0 at P0, through the aimed end), cut where it points exactly vertical:
+		// clamps over-reaching ends and makes steep ends land exactly vertical, so quarters chain into loops.
+		const double R = (X * X + Z * Z) / (2.0 * FMath::Abs(Cross));
+		return Cross > 0.0
+			? P0 + H * (R * (1.0 - S)) + FVector::UpVector * (R * C)
+			: P0 + H * (R * (1.0 + S)) - FVector::UpVector * (R * C);
 	}
 }

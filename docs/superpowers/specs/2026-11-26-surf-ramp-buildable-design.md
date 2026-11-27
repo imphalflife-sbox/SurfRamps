@@ -367,6 +367,12 @@ placeholder.
   segment that starts vertical always curves in a vertical plane, so it rolls over cleanly.
 - **Steep ends (more than about 70°) snap into the start's vertical plane**, so climbs and dives
   don't twist as they approach vertical.
+- **The preview stops at vertical.** When the aimed end would curve to vertical or past it, the
+  end is cut where the arc points exactly straight up (or down). The preview never shows more ramp
+  than can be built, and a steep end is exactly vertical, so the next quarter chains into a loop.
+- **The end being drawn can snap onto another ramp's open end.** Aiming near one joins the new
+  segment to it (end tangent = that ramp's direction, reversed). One click builds the segment, and
+  then placement starts fresh.
 - **The wheel turns direction** (start yaw, then end yaw) instead of rolling the ramp. Pulling
   the end to the far side of the start flips the start direction.
 - **Placement uses only our own rules** (aim under cursor, chord 2–60 m, end not behind the start,

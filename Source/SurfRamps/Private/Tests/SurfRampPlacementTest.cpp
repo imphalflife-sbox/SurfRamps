@@ -148,6 +148,27 @@ bool FSurfPlaceVerticalRulesTest::RunTest(const FString&)
 	const FVector Snapped = ConstrainSteepEnd(FVector::ZeroVector, FVector(1, 0, 0), FVector(1000, 300, 1000));
 	TestTrue(TEXT("steep end: drift removed"), FMath::Abs(Snapped.Y) < 0.01f);
 	TestTrue(TEXT("steep end: keeps its height"), FMath::IsNearlyEqual(Snapped.Z, 1000.0, 0.01));
+	// Steep ends land EXACTLY vertical (so quarter circles always chain into a loop), up or down.
+	const FVector Up1 = ConstrainSteepEnd(FVector::ZeroVector, FVector(1, 0, 0), FVector(1000, 300, 1150));
+	TestTrue(TEXT("steep up: ends exactly vertical"), ArcEndTangent(FVector::ZeroVector, FVector(1, 0, 0), Up1).Z > 0.9999);
+	TestTrue(TEXT("steep up: in the start's vertical plane"), FMath::Abs(Up1.Y) < 0.01f);
+	const FVector Dn1 = ConstrainSteepEnd(FVector::ZeroVector, FVector(1, 0, 0), FVector(900, -200, -1100));
+	TestTrue(TEXT("steep down: ends exactly straight down"), ArcEndTangent(FVector::ZeroVector, FVector(1, 0, 0), Dn1).Z < -0.9999);
+	const FVector Pitched = ConstrainSteepEnd(FVector::ZeroVector, FVector(0.8, 0, 0.6), FVector(600, 100, 1500));
+	TestTrue(TEXT("pitched start: ends exactly vertical"), ArcEndTangent(FVector::ZeroVector, FVector(0.8, 0, 0.6), Pitched).Z > 0.9999);
+	// Aiming past the vertical limit clamps the segment where it reaches vertical (same arc), so the
+	// preview never shows more than can be built.
+	const FVector Over = ConstrainSteepEnd(FVector::ZeroVector, FVector(1, 0, 0), FVector(0, 0, 2000));
+	TestTrue(TEXT("over the top: clamped to the quarter circle"), Over.Equals(FVector(1000, 0, 1000), 1.0));
+	const FVector Under = ConstrainSteepEnd(FVector::ZeroVector, FVector(1, 0, 0), FVector(0, 0, -2000));
+	TestTrue(TEXT("past straight-down: clamped to the quarter circle"), Under.Equals(FVector(1000, 0, -1000), 1.0));
+	{
+		FSegment Clamped;
+		Clamped.T0 = FVector(1, 0, 0);
+		Clamped.P1 = Over;
+		Clamped.T1 = ArcEndTangent(Clamped.P0, Clamped.T0, Clamped.P1);
+		TestTrue(TEXT("clamped segment is valid"), ValidateSegment(Clamped) == ESegmentError::None);
+	}
 	// A shallow end is left alone.
 	const FVector Shallow(3000, 800, 300);
 	TestTrue(TEXT("shallow end untouched"), ConstrainSteepEnd(FVector::ZeroVector, FVector(1, 0, 0), Shallow).Equals(Shallow, 0.01));
