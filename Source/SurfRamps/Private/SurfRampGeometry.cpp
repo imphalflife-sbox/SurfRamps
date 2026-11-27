@@ -616,29 +616,66 @@ namespace SurfRampGeometry
 
 namespace SurfRampGeometry
 {
-	FVector ConstrainSteepEnd(const FVector& P0, const FVector& T0, const FVector& P1)
+	FVector ConstrainSteepEnd(const FVector& P0, const FVector& T0, const FVector& P1, const FVector& StartUp)
 	{
 		constexpr double SteepZ = 0.94; // ~70 deg
 		const FVector T = T0.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-		if (FMath::Abs(T.Z) > SteepZ) { return P1; } // starting (near) vertical: any heading is a vertical plane
-
-		// Work in the start's vertical plane (heading H, up Z): x along H, z up. Sideways drift is dropped.
-		const FVector H = FVector(T.X, T.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		const bool bSteepStart = FMath::Abs(T.Z) > SteepZ;
 		const FVector D = P1 - P0;
+
+		// The vertical plane to work in (heading H, up Z): a flat start's own heading, or for a steep start
+		// the loop plane from its frame (H along the up's horizontal part, pointing the way the ramp leans,
+		// or toward the aim when it is (nearly) exactly vertical).
+		FVector H;
+		if (!bSteepStart)
+		{
+			H = FVector(T.X, T.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		}
+		else
+		{
+			const FVector Hu = FVector(StartUp.X, StartUp.Y, 0.0).GetSafeNormal();
+			if (Hu.IsZero()) { return P1; }
+			const double Lean = FVector::DotProduct(T, Hu);
+			const double Side = FMath::Abs(Lean) > 0.05 ? Lean : FVector::DotProduct(D, Hu);
+			H = Side < 0.0 ? -Hu : Hu;
+		}
 		const double X = FVector::DotProduct(D, H), Z = D.Z;
-		const double C = FMath::Sqrt(FMath::Max(0.0, 1.0 - T.Z * T.Z)), S = T.Z; // cos/sin of the start pitch
+		const FVector InPlane = P0 + H * X + FVector::UpVector * Z; // sideways drift dropped
+		const double Len = FMath::Sqrt(FMath::Square(FVector::DotProduct(T, H)) + T.Z * T.Z);
+		const double C = Len > 0.0 ? FVector::DotProduct(T, H) / Len : 0.0, S = Len > 0.0 ? T.Z / Len : 1.0;
 		const double Dot = C * X + S * Z, Cross = C * Z - S * X; // chord vs start direction (Cross>0: turning up)
-		if (FMath::Abs(Cross) < 1e-3) { return P1; } // straight: never reaches vertical
+		if (FMath::Abs(Cross) < 1e-3) { return bSteepStart ? InPlane : P1; } // straight
 		const double Phi = FMath::Atan2(Cross, Dot); // half the turn of the circular arc
+		const double A0 = FMath::Atan2(S, C), A1 = A0 + 2.0 * Phi; // start/end pitch
+		const double Sigma = Cross > 0.0 ? 1.0 : -1.0;
+		double R = (X * X + Z * Z) / (2.0 * FMath::Abs(Cross));
+		// The point of the same circle (tangent to T at P0, turning toward the aim) where it pitches Theta.
+		auto At = [&](double Theta)
+		{
+			return P0 + H * (Sigma * R * (FMath::Sin(Theta) - S)) + FVector::UpVector * (Sigma * R * (C - FMath::Cos(Theta)));
+		};
+
+		if (bSteepStart)
+		{
+			// A loop's vertical end: one quarter at most, so the arc stops at horizontal (top or bottom of
+			// the loop). Aiming below/behind (the arc would wrap around) takes the quarter whose top
+			// reaches the aim's distance along the plane.
+			const bool bWraps = FMath::Abs(Phi) > UE_HALF_PI;
+			if (bWraps || A0 * A1 < 0.0)
+			{
+				if (bWraps) { R = FMath::Abs(X); }
+				if (R < 1.0) { return P1; } // nothing sensible: left to validation
+				return At(0.0);
+			}
+			if (FMath::Abs(A1) > UE_HALF_PI) { return At(A1 > 0.0 ? UE_HALF_PI : -UE_HALF_PI); }
+			return InPlane;
+		}
+
 		if (FMath::Abs(Phi) > FMath::DegreesToRadians(100.0)) { return P1; } // end far behind: left to validation
-		const double EndPitch = FMath::Asin(S) + 2.0 * Phi;
-		const bool bSteep = FMath::Abs(FMath::Sin(EndPitch)) > SteepZ || FMath::Abs(EndPitch) > UE_HALF_PI;
+		const bool bSteep = FMath::Abs(FMath::Sin(A1)) > SteepZ || FMath::Abs(A1) > UE_HALF_PI;
 		if (!bSteep) { return P1; }
-		// Same circle (tangent to T0 at P0, through the aimed end), cut where it points exactly vertical:
-		// clamps over-reaching ends and makes steep ends land exactly vertical, so quarters chain into loops.
-		const double R = (X * X + Z * Z) / (2.0 * FMath::Abs(Cross));
-		return Cross > 0.0
-			? P0 + H * (R * (1.0 - S)) + FVector::UpVector * (R * C)
-			: P0 + H * (R * (1.0 + S)) - FVector::UpVector * (R * C);
+		// Cut where the arc points exactly vertical: clamps over-reaching ends and makes steep ends land
+		// exactly vertical, so quarters chain into loops.
+		return At(Cross > 0.0 ? UE_HALF_PI : -UE_HALF_PI);
 	}
 }

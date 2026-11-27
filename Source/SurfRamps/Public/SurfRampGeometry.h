@@ -117,10 +117,14 @@ namespace SurfRampGeometry
 
 	enum class ESegmentError : uint8 { None, TooShort, TooLong, BendTooSharp, PastVertical };
 
-	// Steep segments: if the arc from (P0, T0) to P1 would end steeper than ~70 deg and T0 itself is not
-	// steep, P1 is moved into the vertical plane through P0 containing T0 (keeps its height and its
-	// distance along that heading). Keeps climbs/dives from twisting as they approach vertical.
-	FVector ConstrainSteepEnd(const FVector& P0, const FVector& T0, const FVector& P1);
+	// Keeps each segment within a quarter circle in a vertical plane (loops = chained quarters):
+	// - Flat/pitched start (|T0.z| <= ~0.94): if the arc to P1 would end steeper than ~70 deg, P1 moves
+	//   onto the start's vertical plane and the arc is cut where it points exactly vertical (clamping
+	//   ends that would curve past vertical).
+	// - Steep start (a loop's vertical end): needs StartUp (the start frame's up; its horizontal part
+	//   names the loop plane). P1 is projected into that plane and the arc may not pass horizontal,
+	//   so the top/bottom of a loop is the next quarter. Without StartUp, P1 is returned unchanged.
+	FVector ConstrainSteepEnd(const FVector& P0, const FVector& T0, const FVector& P1, const FVector& StartUp = FVector::ZeroVector);
 
 	// Chord length in [MinChord, MaxChord], bend <= MaxBendDeg, and the end not behind the start.
 	ESegmentError ValidateSegment(const FSegment& S, float MinChord = 200.0f, float MaxChord = 6000.0f, float MaxBendDeg = 180.0f);

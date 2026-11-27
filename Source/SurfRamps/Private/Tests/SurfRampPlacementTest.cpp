@@ -175,6 +175,30 @@ bool FSurfPlaceVerticalRulesTest::RunTest(const FString&)
 	// Starting vertical: nothing to snap to (any heading is a vertical plane already).
 	const FVector FromVertical(-1000, 300, 1000);
 	TestTrue(TEXT("vertical start untouched"), ConstrainSteepEnd(FVector::ZeroVector, FVector(0, 0, 1), FromVertical).Equals(FromVertical, 0.01));
+	// A loop's vertical end (with its frame): stays in the loop plane and stops at horizontal.
+	{
+		const FVector Up(0, 0, 1), Down(0, 0, -1), LoopUp(-1, 0, 0); // loop plane = XZ
+		auto EndZ = [](const FVector& T0, const FVector& P1) { return ArcEndTangent(FVector::ZeroVector, T0, P1).Z; };
+		const FVector Ground = ConstrainSteepEnd(FVector::ZeroVector, Up, FVector(1000, 300, -2000), LoopUp);
+		TestTrue(TEXT("vertical start, aim below: top of the loop at the aim's reach"), Ground.Equals(FVector(1000, 0, 1000), 1.0));
+		TestTrue(TEXT("vertical start, aim below: ends level"), FMath::Abs(EndZ(Up, Ground)) < 1e-3);
+		const FVector Beyond = ConstrainSteepEnd(FVector::ZeroVector, Up, FVector(3000, 0, 1000), LoopUp);
+		TestTrue(TEXT("vertical start past horizontal: cut level"), FMath::Abs(EndZ(Up, Beyond)) < 1e-3 && Beyond.Z > 0.0);
+		const FVector Mid = ConstrainSteepEnd(FVector::ZeroVector, Up, FVector(500, 400, 1500), LoopUp);
+		TestTrue(TEXT("vertical start, part turn: drift dropped only"), Mid.Equals(FVector(500, 0, 1500), 0.01));
+		const FVector Back = ConstrainSteepEnd(FVector::ZeroVector, Up, FVector(-1000, 0, -500), LoopUp);
+		TestTrue(TEXT("vertical start, aim the other side: same plane, level"), FMath::Abs(Back.Y) < 0.01 && Back.X < 0.0 && FMath::Abs(EndZ(Up, Back)) < 1e-3);
+		const FVector Bottom = ConstrainSteepEnd(FVector::ZeroVector, Down, FVector(2000, 0, -100), LoopUp);
+		TestTrue(TEXT("vertical-down start: cut level at the bottom"), FMath::Abs(EndZ(Down, Bottom)) < 1e-3 && Bottom.Z < 0.0);
+		const FVector Dive = ConstrainSteepEnd(FVector::ZeroVector, Down, FVector(1000, 0, -3000), LoopUp);
+		TestTrue(TEXT("vertical-down start, part turn: untouched"), Dive.Equals(FVector(1000, 0, -3000), 0.01));
+		FSegment Q;
+		Q.T0 = Up;
+		Q.P1 = Ground;
+		Q.T1 = ArcEndTangent(Q.P0, Q.T0, Q.P1);
+		Q.StartUp = LoopUp;
+		TestTrue(TEXT("top-of-loop quarter is valid"), ValidateSegment(Q) == ESegmentError::None);
+	}
 
 	auto Seg = [](const FVector& T0, const FVector& P1)
 	{

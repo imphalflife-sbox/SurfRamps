@@ -253,7 +253,7 @@ void ASurfRampHologram::RebuildSegment(const FVector& P1)
 	if (mChain.IsSet())
 	{
 		// Steep ends snap into the vertical plane of the start direction (no twisting climbs).
-		const FVector P1c = ConstrainSteepEnd(mChain->Location, mChain->Tangent, P1);
+		const FVector P1c = ConstrainSteepEnd(mChain->Location, mChain->Tangent, P1, mChain->UpNoRoll);
 		mSeg = ChainSegment(mChain.GetValue(), P1c, 0.0f); // leaves in the direction the previous one ended
 		mSegMirrored = mMirrored;
 	}

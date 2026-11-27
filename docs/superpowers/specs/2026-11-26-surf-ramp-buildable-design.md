@@ -370,6 +370,10 @@ placeholder.
 - **The preview stops at vertical.** When the aimed end would curve to vertical or past it, the
   end is cut where the arc points exactly straight up (or down). The preview never shows more ramp
   than can be built, and a steep end is exactly vertical, so the next quarter chains into a loop.
+- **Extending from a vertical end keeps the loop.** The segment stays in the loop's plane (from the
+  end's frame) and stops at horizontal: one quarter, ending at the top or bottom of the loop. Aiming
+  below or behind (e.g. at the ground from the top) gives the quarter that reaches the aim's
+  distance along the loop plane, instead of an arc that wraps around.
 - **The end being drawn can snap onto another ramp's open end.** Aiming near one joins the new
   segment to it (end tangent = that ramp's direction, reversed). One click builds the segment, and
   then placement starts fresh.
