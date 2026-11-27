@@ -32,6 +32,7 @@ namespace SurfRampGeometry
 		TArray<int32>     Triangles;
 		TArray<FVector>   Normals;
 		TArray<FVector2D> UVs;
+		TArray<FVector>   Tangents; // unit, perpendicular to the normal (along the path on strips)
 	};
 
 	// Symmetric surf prism: two faces at FaceAngleDeg from horizontal meeting at a ridge of height

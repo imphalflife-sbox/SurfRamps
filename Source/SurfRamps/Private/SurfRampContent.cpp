@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Engine/Texture2D.h"
+#include "Materials/Material.h"
 
 #define LOCTEXT_NAMESPACE "SurfRamps"
 
@@ -223,3 +224,24 @@ void USurfRampsGameWorldModule::DispatchLifecycleEvent(ELifecyclePhase Phase)
 
 #undef LOCTEXT_NAMESPACE
 
+
+UMaterialInterface* SurfRampContent::GetRampMaterial()
+{
+	static UMaterialInterface* Material = nullptr;
+	static bool bTried = false;
+	if (!bTried)
+	{
+		bTried = true;
+		Material = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/FactoryGame/Buildable/Building/Foundation/ConcreteSet/MI_Ramp_Concrete.MI_Ramp_Concrete"));
+		if (Material)
+		{
+			Material->AddToRoot(); // only referenced from code / our meshes: keep it alive
+		}
+		else
+		{
+			UE_LOG(LogSurfRamps, Warning, TEXT("[Surf] MI_Ramp_Concrete not found; using the default material."));
+		}
+	}
+	return Material ? Material : UMaterial::GetDefaultMaterial(MD_Surface);
+}

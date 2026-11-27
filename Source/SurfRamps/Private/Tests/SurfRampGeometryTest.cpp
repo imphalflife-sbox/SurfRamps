@@ -237,3 +237,48 @@ bool FSurfGeomSweepCapsTest::RunTest(const FString&)
 	TestEqual(TEXT("caps add 2*(NP-2) triangles"), With - Without, 2 * (P.Points.Num() - 2));
 	return true;
 }
+
+// Texture tiling lines up across faces and chained segments: every strip spans a whole number of
+// tiles along the path and across its width, so seams always fall on tile boundaries.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomWholeTileUVTest, "SurfRamps.Geometry.WholeTileUVs", SurfTestFlags)
+bool FSurfGeomWholeTileUVTest::RunTest(const FString&)
+{
+	const FProfile P = MakePrismProfile(55.0f, 400.0f);
+	const TArray<FRampFrame> Path = MakeStraightPath(1000.0f, 0.0f, 0.0f); // 2.5 tiles -> 3
+	const FMeshData M = Sweep(P, Path, false, false);
+	TestEqual(TEXT("uv per vertex"), M.UVs.Num(), M.Vertices.Num());
+	bool bWhole = true, bStartsAtZero = true;
+	for (int32 i = 0; i < M.UVs.Num(); ++i)
+	{
+		const FVector2D& UV = M.UVs[i];
+		bWhole &= FMath::IsNearlyEqual(UV.X, FMath::RoundToDouble(UV.X), 1e-3) || UV.X < 1e-3;
+		bWhole &= FMath::IsNearlyEqual(UV.Y, FMath::RoundToDouble(UV.Y), 1e-3);
+		bStartsAtZero &= UV.X >= -1e-3;
+	}
+	TestTrue(TEXT("strip ends land on whole tiles (U at path ends, V at edge ends)"), bWhole);
+	TestTrue(TEXT("U starts at zero"), bStartsAtZero);
+	double MaxU = 0.0;
+	for (const FVector2D& UV : M.UVs) { MaxU = FMath::Max(MaxU, UV.X); }
+	TestTrue(TEXT("1000 cm path = 3 tiles"), FMath::IsNearlyEqual(MaxU, 3.0, 1e-3));
+	return true;
+}
+
+// Tangents for normal-mapped materials: one per vertex, perpendicular to the normal.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomTangentsTest, "SurfRamps.Geometry.Tangents", SurfTestFlags)
+bool FSurfGeomTangentsTest::RunTest(const FString&)
+{
+	FSegment S;
+	S.T0 = FVector(1, 0, 0);
+	S.P1 = FVector(1000, 0, 1000);
+	S.T1 = ArcEndTangent(S.P0, S.T0, S.P1);
+	S.StartUp = FVector(0, 0, 1);
+	const FMeshData M = Sweep(MakePrismProfile(55.0f, 400.0f), MakeSegmentPath(S));
+	TestEqual(TEXT("tangent per vertex"), M.Tangents.Num(), M.Vertices.Num());
+	bool bPerp = M.Tangents.Num() == M.Normals.Num();
+	for (int32 i = 0; bPerp && i < M.Tangents.Num(); ++i)
+	{
+		bPerp &= FMath::Abs(FVector::DotProduct(M.Tangents[i], M.Normals[i])) < 1e-3 && FMath::IsNearlyEqual(M.Tangents[i].Size(), 1.0, 1e-3);
+	}
+	TestTrue(TEXT("unit tangents perpendicular to normals"), bPerp);
+	return true;
+}

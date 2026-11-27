@@ -1,5 +1,7 @@
 #include "SurfRampBuildable.h"
 #include "SurfRampHologram.h"
+#include "SurfRampContent.h"
+#include "FGSwatchGroup.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/Material.h"
 #include "Net/UnrealNetwork.h"
@@ -21,6 +23,11 @@ ASurfRampBuildable::ASurfRampBuildable(const FObjectInitializer& ObjectInitializ
 		SetRootComponent(mRampMesh);
 	}
 	SetupRampMeshComponent(mRampMesh, true);
+
+	// Paintable with the standard swatches, like other FG structures.
+	mAllowColoring = true;
+	mAllowPatterning = false;
+	mSwatchGroup = UFGSwatchGroup_Standard::StaticClass();
 }
 
 void ASurfRampBuildable::SetupRampMeshComponent(UProceduralMeshComponent* Mesh, bool bCollision)
@@ -127,9 +134,27 @@ FSegmentEnd ASurfRampBuildable::GetOpenEnd(bool bEnd) const
 	return bEnd ? GetSegmentEnd(S) : ReverseStart(S);
 }
 
+void ASurfRampBuildable::ApplyCustomizationData_Native(const FFactoryCustomizationData& CustomizationData)
+{
+	Super::ApplyCustomizationData_Native(CustomizationData);
+	if (mRampMesh == nullptr) { return; }
+	for (int32 i = 0; i < CustomizationData.Data.Num(); ++i)
+	{
+		mRampMesh->SetCustomPrimitiveDataFloat(i, CustomizationData.Data[i]);
+	}
+}
+
 int32 ASurfRampBuildable::GetDismantleRefundReturnsMultiplier() const
 {
 	return CostUnits(SegmentLength(GetLocalSegment()), mProfileHeight);
+}
+
+TArray<FProcMeshTangent> ASurfRampBuildable::ToProcTangents(const FMeshData& Mesh)
+{
+	TArray<FProcMeshTangent> Out;
+	Out.Reserve(Mesh.Tangents.Num());
+	for (const FVector& T : Mesh.Tangents) { Out.Add(FProcMeshTangent(T, false)); }
+	return Out;
 }
 
 FMeshData ASurfRampBuildable::BuildMeshFromState(const FSegment& LocalSeg, const FRampShape& Shape)
@@ -142,11 +167,12 @@ void ASurfRampBuildable::RebuildMesh()
 	if (mRampMesh == nullptr) { return; }
 	const FMeshData Mesh = BuildMeshFromState(GetLocalSegment(), GetShape());
 	const TArray<FLinearColor> NoColors;
-	const TArray<FProcMeshTangent> NoTangents;
 	mRampMesh->ClearAllMeshSections();
 	mRampMesh->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
-		NoColors, NoTangents, /*bCreateCollision*/ true);
-	mRampMesh->SetMaterial(0, UMaterial::GetDefaultMaterial(MD_Surface));
+		NoColors, ToProcTangents(Mesh), /*bCreateCollision*/ true);
+	mRampMesh->SetMaterial(0, SurfRampContent::GetRampMaterial());
+	// Re-apply paint (custom primitive data lives on the component, but keep it in sync after a rebuild).
+	ApplyCustomizationData_Native(mCustomizationData);
 }
 
 // --- Variants ------------------------------------------------------------------------------------

@@ -24,6 +24,8 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;
 	virtual bool DoesContainLightweightInstances_Native() const override { return false; }
+	/** Painting: apply the swatch data to the generated ramp mesh too (FG only knows its own meshes). */
+	virtual void ApplyCustomizationData_Native(const FFactoryCustomizationData& CustomizationData) override;
 	/** Refund what the segment cost to build (same formula as the hologram's cost multiplier). */
 	virtual int32 GetDismantleRefundReturnsMultiplier() const override;
 
@@ -42,6 +44,9 @@ public:
 
 	/** Pure: the mesh for a (local-space) segment + shape. What BeginPlay/OnRep render. */
 	static SurfRampGeometry::FMeshData BuildMeshFromState(const SurfRampGeometry::FSegment& LocalSeg, const SurfRampGeometry::FRampShape& Shape);
+
+	/** Mesh tangents in the form UProceduralMeshComponent wants. */
+	static TArray<struct FProcMeshTangent> ToProcTangents(const SurfRampGeometry::FMeshData& Mesh);
 
 	/** Configure a ramp mesh component the way every ramp collides (also used by the hologram preview). */
 	static void SetupRampMeshComponent(UProceduralMeshComponent* Mesh, bool bCollision);

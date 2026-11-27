@@ -9,6 +9,8 @@
 #include "FGBuildSubCategory.h"
 #include "SurfRampContent.generated.h"
 
+class UMaterialInterface;
+
 /**
  * Build-menu content, all in C++ (no editor assets): six building descriptors + recipes, one free
  * schematic, and the mod's native root game-world module that registers it. FG asset references
@@ -90,4 +92,7 @@ namespace SurfRampContent
 {
 	/** Fill the content CDOs (idempotent). Returns false and logs if an FG asset couldn't be found. */
 	bool InitContentDefaults();
+
+	/** The ramp surface material: FG's concrete ramp material (rooted), or the engine default. */
+	UMaterialInterface* GetRampMaterial();
 }

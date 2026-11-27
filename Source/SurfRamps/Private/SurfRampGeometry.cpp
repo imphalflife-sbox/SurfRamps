@@ -300,6 +300,12 @@ namespace SurfRampGeometry
 		const int32 NF = Path.Num();
 		if (NP < 3 || NF < 2) { return M; }
 
+		// Texture tiles are ~400 cm, rounded so every strip spans a WHOLE number of tiles along the path
+		// and across its width: seams between faces and between chained segments then land on tile
+		// boundaries and the concrete pattern lines up.
+		const double TotalDist = Path.Last().Distance;
+		const double UTiles = FMath::Max(1.0, FMath::RoundToDouble(TotalDist / 400.0));
+
 		// Side strips: each profile edge gets its own vertices (flat shading, sharp profile corners)
 		// but shares them between consecutive frames (welded along the path).
 		for (int32 e = 0; e < NP; ++e)
@@ -309,7 +315,7 @@ namespace SurfRampGeometry
 			const FVector2D D = P1 - P0;
 			// Outward normal of a CCW polygon edge in 2D is (dy, -dx).
 			const FVector2D N2 = FVector2D(D.Y, -D.X).GetSafeNormal();
-			const float EdgeLen = D.Size();
+			const double VTiles = FMath::Max(1.0, FMath::RoundToDouble(D.Size() / 400.0));
 			const int32 Base = M.Vertices.Num();
 			for (int32 f = 0; f < NF; ++f)
 			{
@@ -319,8 +325,11 @@ namespace SurfRampGeometry
 				M.Vertices.Add(ToWorld(F, P1));
 				M.Normals.Add(N);
 				M.Normals.Add(N);
-				M.UVs.Add(FVector2D(F.Distance / 400.0f, 0.0f));
-				M.UVs.Add(FVector2D(F.Distance / 400.0f, EdgeLen / 400.0f));
+				const double U = TotalDist > 0.0 ? F.Distance / TotalDist * UTiles : 0.0;
+				M.UVs.Add(FVector2D(U, 0.0));
+				M.UVs.Add(FVector2D(U, VTiles));
+				M.Tangents.Add(F.Forward); // along the path (perpendicular to the strip normal)
+				M.Tangents.Add(F.Forward);
 			}
 			for (int32 f = 0; f + 1 < NF; ++f)
 			{
@@ -344,6 +353,7 @@ namespace SurfRampGeometry
 				M.Vertices.Add(ToWorld(F, P));
 				M.Normals.Add(N);
 				M.UVs.Add(P / 400.0f);
+				M.Tangents.Add(F.Right); // in the cap plane
 			}
 			for (int32 i = 1; i + 1 < NP; ++i)
 			{
