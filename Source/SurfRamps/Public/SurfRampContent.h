@@ -5,6 +5,7 @@
 #include "FGRecipe.h"
 #include "FGSchematic.h"
 #include "Module/GameWorldModule.h"
+#include "Unlocks/FGUnlockRecipe.h"
 #include "SurfRampContent.generated.h"
 
 /**
@@ -45,6 +46,15 @@ UCLASS() class SURFRAMPS_API URecipe_SurfRamp_TwoSided_L : public USurfRampRecip
 UCLASS() class SURFRAMPS_API URecipe_SurfRamp_OneSided_S : public USurfRampRecipe { GENERATED_BODY() };
 UCLASS() class SURFRAMPS_API URecipe_SurfRamp_OneSided_M : public USurfRampRecipe { GENERATED_BODY() };
 UCLASS() class SURFRAMPS_API URecipe_SurfRamp_OneSided_L : public USurfRampRecipe { GENERATED_BODY() };
+
+/** UFGUnlockRecipe::Init is editor-only (WITH_EDITORONLY_DATA); this sets the recipes in any build. */
+UCLASS()
+class SURFRAMPS_API USurfRampUnlockRecipe : public UFGUnlockRecipe
+{
+	GENERATED_BODY()
+public:
+	void SetRecipes(const TArray<TSubclassOf<UFGRecipe>>& Recipes) { mRecipes = Recipes; }
+};
 
 UCLASS()
 class SURFRAMPS_API USchematic_SurfRamps : public UFGSchematic

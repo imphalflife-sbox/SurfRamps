@@ -91,8 +91,8 @@ void USchematic_SurfRamps::Setup(const TArray<TSubclassOf<UFGRecipe>>& Recipes)
 	mDisplayName = LOCTEXT("Schematic", "Surf Ramps");
 	mTechTier = 0;
 	mCost.Reset();
-	UFGUnlockRecipe* Unlock = NewObject<UFGUnlockRecipe>(this, TEXT("UnlockSurfRamps"));
-	Unlock->Init(Recipes);
+	USurfRampUnlockRecipe* Unlock = NewObject<USurfRampUnlockRecipe>(this, TEXT("UnlockSurfRamps"));
+	Unlock->SetRecipes(Recipes);
 	mUnlocks = { Unlock };
 }
 
