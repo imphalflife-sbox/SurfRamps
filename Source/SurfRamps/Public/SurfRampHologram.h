@@ -87,9 +87,11 @@ private:
 	float mStartYaw = 0.0f;      // wheel: start direction turned from the view (deg)
 	bool  mWallReverse = false;  // wheel on a wall start: run the other way along the wall
 	float mEndYaw = 0.0f;        // wheel: end direction turned from the smooth arc (deg)
-	bool  mMirrored = false;     // one-sided face side
+	bool  mMirrored = false;     // one-sided face side chosen by the player (Ctrl+wheel) / inherited when chaining
+	bool  mSegMirrored = false;  // the face side of the segment being drawn (mMirrored, flipped if the pull reversed direction)
 
 	// The segment being drawn (world space) and its validity; this is what gets constructed.
 	SurfRampGeometry::FSegment mSeg;
 	SurfRampGeometry::ESegmentError mError = SurfRampGeometry::ESegmentError::TooShort;
+	int32 mLastRefusal = -1; // last logged placement refusal reason
 };

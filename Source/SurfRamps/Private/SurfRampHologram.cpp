@@ -78,7 +78,8 @@ FRampShape ASurfRampHologram::GetShape() const
 	{
 		Shape = CDO->GetShape();
 	}
-	Shape.bMirrored = mMirrored;
+	// While drawing, the segment's own side (it may be flipped); before that, the chosen side.
+	Shape.bMirrored = (mStep == EStep::EndPos || mStep == EStep::EndHeight) ? mSegMirrored : mMirrored;
 	return Shape;
 }
 
@@ -231,11 +232,16 @@ void ASurfRampHologram::RebuildSegment(const FVector& P1)
 	if (mChain.IsSet())
 	{
 		mSeg = ChainSegment(mChain.GetValue(), P1, 0.0f); // leaves in the direction the previous one ended
+		mSegMirrored = mMirrored;
 	}
 	else
 	{
-		// A fresh ramp leaves its start in the chosen start direction and curves to the end.
-		const FVector T0 = StartDir();
+		// A fresh ramp leaves its start in the chosen start direction and curves to the end. Pulling
+		// the end to the other side of the start flips the direction (no restart needed); a one-sided
+		// face keeps the side the player chose with the wheel.
+		FVector T0 = StartDir();
+		const bool bFlip = FVector::DotProduct(P1 - mStart, T0) < 0.0;
+		if (bFlip) { T0 = -T0; }
 		mSeg = FSegment();
 		mSeg.P0 = mStart;
 		mSeg.T0 = T0;
@@ -245,11 +251,12 @@ void ASurfRampHologram::RebuildSegment(const FVector& P1)
 		{
 			const FWallStart W = MakeWallStart(mWallNormal, T0);
 			mSeg.StartUp = W.StartUp;
-			mMirrored = W.bMirrored; // a one-sided wall ramp's flat back goes on the wall
+			mSegMirrored = W.bMirrored; // a one-sided wall ramp's flat back goes on the wall
 		}
 		else
 		{
 			mSeg.StartUp = MakeFreshStartUp(T0, mStartView);
+			mSegMirrored = mMirrored != bFlip;
 		}
 	}
 	// The wheel turns the direction the ramp is heading at its end (about the vertical).
@@ -408,10 +415,10 @@ bool ASurfRampHologram::DoMultiStepPlacement(bool bIsInputFromARelease)
 		{
 			const FSegmentEnd Built = GetSegmentEnd(mSeg);
 			GLastBuiltEnd = Built;
-			GLastBuiltMirrored = mMirrored;
+			GLastBuiltMirrored = mSegMirrored;
 			GLastBuiltTime = FPlatformTime::Seconds();
 			// Don't touch mSeg now: FG serializes/constructs from it after we return. Continue next update.
-			mPendingChain = TPair<FSegmentEnd, bool>(Built, mMirrored);
+			mPendingChain = TPair<FSegmentEnd, bool>(Built, mSegMirrored);
 		}
 		return true;
 	}
@@ -494,7 +501,7 @@ int32 ASurfRampHologram::GetBaseCostMultiplier() const
 void ASurfRampHologram::SerializeConstructMessage(FArchive& Ar, FNetConstructionID Id)
 {
 	Super::SerializeConstructMessage(Ar, Id);
-	Ar << mSeg.P0 << mSeg.T0 << mSeg.P1 << mSeg.T1 << mSeg.StartUp << mSeg.Roll0Deg << mSeg.Roll1Deg << mMirrored;
+	Ar << mSeg.P0 << mSeg.T0 << mSeg.P1 << mSeg.T1 << mSeg.StartUp << mSeg.Roll0Deg << mSeg.Roll1Deg << mSegMirrored;
 	if (Ar.IsLoading())
 	{
 		// Server side: the segment arrives from the client; re-validate it before constructing.
@@ -506,14 +513,29 @@ void ASurfRampHologram::SerializeConstructMessage(FArchive& Ar, FNetConstruction
 
 void ASurfRampHologram::CheckValidPlacement()
 {
-	Super::CheckValidPlacement();
+	// Only our own rules (no Super): ramps float and may pass through terrain, poles, rocks and
+	// buildings by design, so FG's generic placement checks only produced unexplained refusals.
+	// Cost/affordability is checked separately by FG.
+	int32 Reason = 0; // logged when it changes, so refusals show up in FactoryGame.log
 	if ((mStep == EStep::Start || mStep == EStep::EndPos) && mAimInvalid)
 	{
 		AddConstructDisqualifier(UFGCDInvalidAimLocation::StaticClass());
+		Reason = 1;
 	}
 	else if (mStep == EStep::EndHeight && mError != ESegmentError::None)
 	{
 		AddConstructDisqualifier(UFGCDInvalidPlacement::StaticClass());
+		Reason = 10 + static_cast<int32>(mError);
+	}
+	if (Reason != mLastRefusal)
+	{
+		mLastRefusal = Reason;
+		static const TCHAR* Names[] = { TEXT("ok"), TEXT("nothing under the aim") };
+		const TCHAR* Text = Reason == 0 ? Names[0] : Reason == 1 ? Names[1]
+			: mError == ESegmentError::TooShort ? TEXT("segment too short (< 2 m)")
+			: mError == ESegmentError::TooLong ? TEXT("segment too long (> 60 m)")
+			: TEXT("end is behind the start / bend over 180 deg");
+		UE_LOG(LogTemp, Log, TEXT("[Surf] Placement: %s (chord %.0f cm)"), Text, (mSeg.P1 - mSeg.P0).Size());
 	}
 }
 
@@ -522,7 +544,7 @@ void ASurfRampHologram::ConfigureActor(AFGBuildable* InBuildable) const
 	Super::ConfigureActor(InBuildable);
 	if (ASurfRampBuildable* Ramp = Cast<ASurfRampBuildable>(InBuildable))
 	{
-		Ramp->SetSegment(mSeg, mMirrored);
+		Ramp->SetSegment(mSeg, mSegMirrored);
 	}
 }
 

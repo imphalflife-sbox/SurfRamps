@@ -27,7 +27,7 @@ ASurfRampBuildable::ASurfRampBuildable(const FObjectInitializer& ObjectInitializ
 	// Paintable with the standard swatches, like other FG structures.
 	mAllowColoring = true;
 	mAllowPatterning = false;
-	mSwatchGroup = UFGSwatchGroup_Standard::StaticClass();
+	mSwatchGroup = UFGSwatchGroup_ConcreteFoundation::StaticClass(); // defaults like concrete foundations
 }
 
 void ASurfRampBuildable::SetupRampMeshComponent(UProceduralMeshComponent* Mesh, bool bCollision)
