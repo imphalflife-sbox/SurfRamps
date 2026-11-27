@@ -129,3 +129,17 @@ bool FSurfPlaceCostTest::RunTest(const FString&)
 	TestEqual(TEXT("60 m large = 60"), CostUnits(6000.0f, 800.0f), 60);
 	return true;
 }
+
+// Snapping to ramp ends uses how close an end is to the aim line (like pipe/belt connections).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfPlaceRayDistTest, "SurfRamps.Placement.RayPointDistance", PlacementTestFlags)
+bool FSurfPlaceRayDistTest::RunTest(const FString&)
+{
+	const FVector Start(0, 0, 0), Dir(1, 0, 0);
+	TestTrue(TEXT("point beside the ray: perpendicular distance"),
+		FMath::IsNearlyEqual(RayPointDistance(FVector(1000, 300, 0), Start, Dir, 6000.0f), 300.0f, 0.01f));
+	TestTrue(TEXT("point on the ray: zero"),
+		FMath::IsNearlyEqual(RayPointDistance(FVector(500, 0, 0), Start, Dir, 6000.0f), 0.0f, 0.01f));
+	TestTrue(TEXT("point behind the viewer: never snaps"), RayPointDistance(FVector(-500, 10, 0), Start, Dir, 6000.0f) > 1.0e6f);
+	TestTrue(TEXT("point beyond reach: never snaps"), RayPointDistance(FVector(7000, 10, 0), Start, Dir, 6000.0f) > 1.0e6f);
+	return true;
+}

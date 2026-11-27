@@ -63,6 +63,11 @@ private:
 	/** The fresh ramp's start direction: the view (or along the wall) turned by the wheel. */
 	FVector StartDir() const;
 	bool IsModifierDown() const;
+	/** The open ramp end the aim points at (near the aim line, or a hit on a ramp near an end). */
+	bool FindSnapEnd(const FVector& ViewLoc, const FVector& ViewDir, const FHitResult& Hit,
+		SurfRampGeometry::FSegmentEnd& OutEnd, bool& bOutMirrored) const;
+	/** Start step: show/arm continuing from a snapped ramp end. */
+	void ShowSnap(const SurfRampGeometry::FSegmentEnd& End, bool bMirrored);
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> mPreview;

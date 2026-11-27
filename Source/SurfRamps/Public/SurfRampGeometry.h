@@ -127,6 +127,9 @@ namespace SurfRampGeometry
 	// here must flip bMirrored to keep its face on the same side.
 	FSegmentEnd ReverseStart(const FSegment& S);
 
+	// Distance from Point to the aim ray (Start + t*Dir, 0 <= t <= MaxReach); huge if behind or out of reach.
+	float RayPointDistance(const FVector& Point, const FVector& Start, const FVector& Dir, float MaxReach);
+
 	// Build cost / dismantle refund multiplier: 1 per 4 m of length (min 1) x 1/2/4 for 2/4/8 m ramps.
 	int32 CostUnits(float Length, float Height);
 

@@ -309,3 +309,27 @@ hologram work, because a failure changes the architecture:
 - How the content-creation script sets FG class defaults, and a fallback if a property isn't
   scriptable.
 - Whether the test-ramp console command stays as a debug tool. Recommendation: keep it.
+
+## Open items: visual pass (user, 2026-11-27)
+Ramps currently render with the engine's default grey material and use the catwalk-ramp icon as a
+placeholder.
+1. **Material.** Either use an existing FG material instance or make one. Candidates in FG content:
+   `Buildable/Building/Foundation/ConcreteSet/MI_Ramp_Concrete` and `MI_Foundation_Concrete`, plus
+   their `_BF` build-effect twins, and the Ficsit and Asphalt sets. They're tiling world-aligned
+   materials, so our generated UVs (cm / 400) should tile sensibly. To verify:
+   - **Normal maps need tangents.** The procedural mesh is currently created without tangents, so
+     generate them per strip, along the path direction.
+   - **The build effect** may need the `_BF` variant during construction.
+2. **Paint-tool compatibility.** `AFGBuildable` drives painting through `mAllowColoring`,
+   `mAllowPatterning`, `mSwatchGroup` / `mDefaultSwatchCustomizationOverride`, and
+   `ApplyMeshPrimitiveData()`, which writes the swatch colours into mesh custom primitive data. To
+   verify:
+   - **The FG material must read those colour slots.** The FactoryBaked-family instances do.
+   - **`ApplyMeshPrimitiveData` must reach our `UProceduralMeshComponent`.** If it only walks
+     static or instanced meshes, override `ApplyCustomizationData_Native` and copy the primitive
+     data onto the ramp mesh.
+   - **Turn coloring on:** set `mAllowColoring` and a swatch group in the variant constructors.
+3. **Build-menu icons (user).** Six building icons (or two shared, one per section) and a section
+   icon. They're textures, so they need to be imported into the mod's Content folder. That's the
+   only editor asset work left; `SurfRampContent` loads them by path instead of the catwalk
+   placeholder.

@@ -424,3 +424,14 @@ namespace SurfRampGeometry
 		return Lengths * Size;
 	}
 }
+
+namespace SurfRampGeometry
+{
+	float RayPointDistance(const FVector& Point, const FVector& Start, const FVector& Dir, float MaxReach)
+	{
+		const FVector D = Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		const double T = FVector::DotProduct(Point - Start, D);
+		if (T < 0.0 || T > MaxReach) { return TNumericLimits<float>::Max(); }
+		return static_cast<float>(FVector::Dist(Point, Start + D * T));
+	}
+}

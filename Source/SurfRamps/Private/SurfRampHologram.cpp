@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
+#include "EngineUtils.h"
 
 using namespace SurfRampGeometry;
 
@@ -93,6 +94,18 @@ void ASurfRampHologram::OnInvalidHitResult()
 {
 	if (mStep == EStep::Start)
 	{
+		// Aiming past a ramp's end (at the sky) should still snap to it, like pipe/belt connections.
+		FVector ViewLoc, ViewDir;
+		FSegmentEnd SnapEnd;
+		bool bSnapMirrored = false;
+		if (GetView(ViewLoc, ViewDir) && FindSnapEnd(ViewLoc, ViewDir, FHitResult(), SnapEnd, bSnapMirrored))
+		{
+			SetActorHiddenInGame(false);
+			mAimInvalid = false;
+			ShowSnap(SnapEnd, bSnapMirrored);
+			return;
+		}
+		mSnapCandidate.Reset();
 		Super::OnInvalidHitResult(); // nothing to start from: FG hides the hologram as usual
 		return;
 	}
@@ -134,6 +147,64 @@ FVector ASurfRampHologram::StartDir() const
 		return mWallReverse ? -Along : Along; // along the wall, so the flat back stays flush
 	}
 	return mStartView.RotateAngleAxis(mStartYaw, FVector::UpVector);
+}
+
+bool ASurfRampHologram::FindSnapEnd(const FVector& ViewLoc, const FVector& ViewDir, const FHitResult& Hit,
+	FSegmentEnd& OutEnd, bool& bOutMirrored) const
+{
+	UWorld* World = GetWorld();
+	if (World == nullptr) { return false; }
+
+	struct FEndInfo { const ASurfRampBuildable* Ramp; FSegmentEnd End; bool bIsEnd; };
+	TArray<FEndInfo, TInlineAllocator<64>> Ends;
+	for (TActorIterator<ASurfRampBuildable> It(World); It; ++It)
+	{
+		Ends.Add({ *It, It->GetOpenEnd(true), true });
+		Ends.Add({ *It, It->GetOpenEnd(false), false });
+	}
+
+	float Best = TNumericLimits<float>::Max();
+	for (int32 i = 0; i < Ends.Num(); ++i)
+	{
+		const FEndInfo& E = Ends[i];
+		// An end joined to another ramp's end isn't open.
+		bool bJoined = false;
+		for (int32 j = 0; j < Ends.Num() && !bJoined; ++j)
+		{
+			bJoined = j != i && Ends[j].Ramp != E.Ramp && FVector::DistSquared(Ends[j].End.Location, E.End.Location) < 25.0f;
+		}
+		if (bJoined) { continue; }
+
+		// Aim at the middle of the end face, not its base; bigger ramps get a bigger snap zone.
+		const float Height = E.Ramp->GetProfileHeight();
+		const FVector Center = E.End.Location + E.End.UpNoRoll * (Height * 0.4f);
+		const float Radius = FMath::Max(SnapRadius, Height * 0.6f);
+		float Score = RayPointDistance(Center, ViewLoc, ViewDir, MaxReach);
+		// Hitting this ramp near the end also counts (aiming at the end face / the last stretch).
+		if (Hit.bBlockingHit && Hit.GetActor() == E.Ramp && FVector::Dist(Hit.ImpactPoint, Center) <= Radius + Height)
+		{
+			Score = FMath::Min(Score, Radius * 0.5f);
+		}
+		if (Score <= Radius && Score < Best)
+		{
+			Best = Score;
+			OutEnd = E.End;
+			// Extending from the START runs the other way, so a one-sided face must flip to stay put.
+			bOutMirrored = E.Ramp->IsMirrored() != !E.bIsEnd;
+		}
+	}
+	return Best < TNumericLimits<float>::Max();
+}
+
+void ASurfRampHologram::ShowSnap(const FSegmentEnd& End, bool bMirrored)
+{
+	mSnapCandidate = End;
+	mSnapMirrored = bMirrored;
+	const bool bSavedMirrored = mMirrored;
+	mMirrored = bMirrored; // preview the stub with the face on the side it will have
+	SetActorLocationAndRotation(End.Location, FRotator::ZeroRotator);
+	ShowMarker(End.Location, End.Tangent, End.UpNoRoll);
+	mMirrored = bSavedMirrored;
 }
 
 bool ASurfRampHologram::IsModifierDown() const
@@ -245,20 +316,12 @@ void ASurfRampHologram::UpdateFromAim(const FHitResult& HitResult)
 		mAimInvalid = !HitResult.bBlockingHit;
 		if (mAimInvalid) { UpdatePreview(false); break; }
 
-		if (const ASurfRampBuildable* Ramp = Cast<ASurfRampBuildable>(HitResult.GetActor()))
 		{
-			const FSegmentEnd EndB = Ramp->GetOpenEnd(true);
-			const FSegmentEnd EndA = Ramp->GetOpenEnd(false);
-			const float DB = FVector::Dist(EndB.Location, HitResult.ImpactPoint);
-			const float DA = FVector::Dist(EndA.Location, HitResult.ImpactPoint);
-			const bool bUseEnd = DB <= DA;
-			if (FMath::Min(DA, DB) <= SnapRadius)
+			FSegmentEnd SnapEnd;
+			bool bSnapMirrored = false;
+			if (FindSnapEnd(ViewLoc, ViewDir, HitResult, SnapEnd, bSnapMirrored))
 			{
-				mSnapCandidate = bUseEnd ? EndB : EndA;
-				// Extending from the START runs the other way, so a one-sided face must flip to stay put.
-				mSnapMirrored = Ramp->IsMirrored() != !bUseEnd;
-				SetActorLocationAndRotation(mSnapCandidate->Location, FRotator::ZeroRotator);
-				ShowMarker(mSnapCandidate->Location, mSnapCandidate->Tangent, mSnapCandidate->UpNoRoll);
+				ShowSnap(SnapEnd, bSnapMirrored);
 				break;
 			}
 		}
