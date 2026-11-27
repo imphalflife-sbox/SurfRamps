@@ -282,3 +282,70 @@ bool FSurfGeomTangentsTest::RunTest(const FString&)
 	TestTrue(TEXT("unit tangents perpendicular to normals"), bPerp);
 	return true;
 }
+
+// Trim mapping (FG concrete ramp texture): edges of a face sample the border, the middle ping-pongs
+// over the plain area (mirrored), never re-entering the border.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomTrimCoordTest, "SurfRamps.Geometry.TrimCoord", SurfTestFlags)
+bool FSurfGeomTrimCoordTest::RunTest(const FString&)
+{
+	FTrimAxis A;
+	A.EdgeUV = 0.20f; A.InnerUV = 0.18f; A.CenterUV = 0.0f; A.BorderCm = 40.0f; A.HalfPeriodCm = 300.0f;
+	const float W = 1000.0f;
+	TestTrue(TEXT("edge maps to EdgeUV"), FMath::IsNearlyEqual(TrimCoord(A, 0.0f, W), 0.20f, 1e-4f));
+	TestTrue(TEXT("far edge maps to EdgeUV too (symmetric)"), FMath::IsNearlyEqual(TrimCoord(A, W, W), 0.20f, 1e-4f));
+	TestTrue(TEXT("inside the border band maps to InnerUV"), FMath::IsNearlyEqual(TrimCoord(A, 40.0f, W), 0.18f, 1e-4f));
+	TestTrue(TEXT("one half-period in reaches CenterUV"), FMath::IsNearlyEqual(TrimCoord(A, 340.0f, W), 0.0f, 1e-4f));
+	TestTrue(TEXT("then ping-pongs back toward InnerUV"), FMath::IsNearlyEqual(TrimCoord(A, 490.0f, W), 0.09f, 1e-4f));
+	bool bInterior = true;
+	for (float D = 40.0f; D <= W - 40.0f; D += 7.0f)
+	{
+		const float C = TrimCoord(A, D, W);
+		bInterior &= C >= -1e-4f && C <= 0.18f + 1e-4f;
+	}
+	TestTrue(TEXT("interior never re-enters the border"), bInterior);
+	// A face narrower than two borders: no NaN, stays within [Inner, Edge] near both edges.
+	const float Narrow = TrimCoord(A, 10.0f, 50.0f);
+	TestTrue(TEXT("narrow face is finite and in range"), FMath::IsFinite(Narrow) && Narrow <= 0.20f + 1e-4f && Narrow >= 0.0f);
+
+	// Breakpoints: every kink of the mapping is a vertex position (so UVs interpolate exactly).
+	const TArray<float> B = TrimBreakpoints(A, W);
+	TestTrue(TEXT("breakpoints start at 0 and end at W"), B.Num() >= 2 && FMath::IsNearlyZero(B[0]) && FMath::IsNearlyEqual(B.Last(), W));
+	TestTrue(TEXT("breakpoints include both border bands"), B.Contains(40.0f) && B.Contains(960.0f));
+	TestTrue(TEXT("breakpoints include the first turnaround and the middle"), B.Contains(340.0f) && B.Contains(500.0f));
+	bool bSorted = true;
+	for (int32 i = 1; i < B.Num(); ++i) { bSorted &= B[i] > B[i - 1]; }
+	TestTrue(TEXT("breakpoints strictly increasing"), bSorted);
+	return true;
+}
+
+// The visible (trimmed) mesh lies exactly on the collision surface and covers it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomTrimSweepTest, "SurfRamps.Geometry.TrimSweep", SurfTestFlags)
+bool FSurfGeomTrimSweepTest::RunTest(const FString&)
+{
+	const FProfile P = MakePrismProfile(55.0f, 800.0f);
+	const TArray<FRampFrame> Path = MakeStraightPath(3000.0f, 0.0f, 0.0f);
+	const FMeshData M = SweepTrimmed(P, Path, FTrimLayout(), true, true);
+	TestTrue(TEXT("has triangles"), M.Triangles.Num() > 0);
+	TestEqual(TEXT("uv/normal/tangent per vertex"), M.UVs.Num() + M.Normals.Num() + M.Tangents.Num(), 3 * M.Vertices.Num());
+	// Every vertex lies on a face plane of the prism (distance to the nearest face plane ~0).
+	const FRampFrame& F = Path[0];
+	bool bOnSurface = true;
+	for (const FVector& V : M.Vertices)
+	{
+		const FVector L = V - F.Location;
+		const FVector2D Q(FVector::DotProduct(L, F.Right), FVector::DotProduct(L, F.Up));
+		bool bOnAny = false;
+		for (int32 e = 0; e < P.Points.Num(); ++e)
+		{
+			const FVector2D A = P.Points[e], B = P.Points[(e + 1) % P.Points.Num()];
+			const FVector2D D = (B - A).GetSafeNormal();
+			const FVector2D Nn(D.Y, -D.X);
+			bOnAny |= FMath::Abs(FVector2D::DotProduct(Q - A, Nn)) < 0.5;
+		}
+		const float Along = FVector::DotProduct(L, F.Forward);
+		bOnAny |= FMath::Abs(Along) < 0.5f || FMath::Abs(Along - 3000.0f) < 0.5f; // caps
+		bOnSurface &= bOnAny;
+	}
+	TestTrue(TEXT("all vertices on the ramp surface"), bOnSurface);
+	return true;
+}

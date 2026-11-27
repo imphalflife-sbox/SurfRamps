@@ -445,3 +445,153 @@ namespace SurfRampGeometry
 		return static_cast<float>(FVector::Dist(Point, Start + D * T));
 	}
 }
+
+// --- Visible-mesh texturing -------------------------------------------------------------------
+namespace SurfRampGeometry
+{
+	float TrimCoord(const FTrimAxis& Axis, float D, float Width)
+	{
+		const float Half = FMath::Max(Width, 0.0f) * 0.5f;
+		const float Dn = FMath::Clamp(FMath::Min(D, Width - D), 0.0f, Half); // distance from the nearer side
+		if (Dn <= Axis.BorderCm)
+		{
+			const float T = Axis.BorderCm > 0.0f ? Dn / Axis.BorderCm : 1.0f;
+			return FMath::Lerp(Axis.EdgeUV, Axis.InnerUV, T);
+		}
+		// Ping-pong Inner -> Center -> Inner ... (mirrored tiling never re-enters the border).
+		const float X = (Dn - Axis.BorderCm) / FMath::Max(Axis.HalfPeriodCm, 1.0f);
+		const float P = FMath::Fmod(X, 2.0f);
+		const float T = P <= 1.0f ? P : 2.0f - P;
+		return FMath::Lerp(Axis.InnerUV, Axis.CenterUV, T);
+	}
+
+	TArray<float> TrimBreakpoints(const FTrimAxis& Axis, float Width)
+	{
+		TArray<float> B = { 0.0f, Width };
+		const float Half = Width * 0.5f;
+		if (Width > 0.0f) { B.Add(Half); }
+		for (float D = Axis.BorderCm; D < Half; D += FMath::Max(Axis.HalfPeriodCm, 1.0f))
+		{
+			B.Add(D);
+			B.Add(Width - D);
+		}
+		B.Sort();
+		TArray<float> Out;
+		for (const float V : B)
+		{
+			if (Out.Num() == 0 || V > Out.Last() + 0.01f) { Out.Add(V); }
+		}
+		return Out;
+	}
+
+	namespace
+	{
+		// Frame at arc distance S, interpolated between the path samples (positions stay on the same
+		// chords the collision mesh uses, so the visible mesh lies exactly on the collision surface).
+		FRampFrame FrameAt(const TArray<FRampFrame>& Path, float S)
+		{
+			int32 i = 0;
+			while (i + 2 < Path.Num() && Path[i + 1].Distance < S) { ++i; }
+			const FRampFrame& A = Path[i];
+			const FRampFrame& B = Path[FMath::Min(i + 1, Path.Num() - 1)];
+			const float Span = B.Distance - A.Distance;
+			const float T = Span > 1e-3f ? FMath::Clamp((S - A.Distance) / Span, 0.0f, 1.0f) : 0.0f;
+			FRampFrame F;
+			F.Location = FMath::Lerp(A.Location, B.Location, T);
+			F.Forward = FMath::Lerp(A.Forward, B.Forward, T).GetSafeNormal(UE_SMALL_NUMBER, A.Forward);
+			F.Up = FMath::Lerp(A.Up, B.Up, T);
+			F.Up = (F.Up - FVector::DotProduct(F.Up, F.Forward) * F.Forward).GetSafeNormal(UE_SMALL_NUMBER, A.Up);
+			F.Right = FVector::CrossProduct(F.Up, F.Forward);
+			F.Distance = S;
+			return F;
+		}
+	}
+
+	FMeshData SweepTrimmed(const FProfile& Profile, const TArray<FRampFrame>& Path, const FTrimLayout& Layout,
+		bool bCapStart, bool bCapEnd)
+	{
+		FMeshData M;
+		const int32 NP = Profile.Points.Num();
+		if (NP < 3 || Path.Num() < 2) { return M; }
+		const float Length = Path.Last().Distance;
+
+		// Rows along the path: trim kinks plus every path sample (so we stay on the collision chords).
+		TArray<float> Rows = TrimBreakpoints(Layout.Along, Length);
+		for (const FRampFrame& F : Path) { Rows.Add(F.Distance); }
+		Rows.Sort();
+		TArray<FRampFrame> Frames;
+		for (const float S : Rows)
+		{
+			if (Frames.Num() == 0 || S > Frames.Last().Distance + 0.01f) { Frames.Add(FrameAt(Path, S)); }
+		}
+
+		for (int32 e = 0; e < NP; ++e)
+		{
+			const FVector2D P0 = Profile.Points[e];
+			const FVector2D P1 = Profile.Points[(e + 1) % NP];
+			const FVector2D D = P1 - P0;
+			const float W = D.Size();
+			if (W < 0.01f) { continue; }
+			const FVector2D Dn = D / W;
+			const FVector2D N2 = FVector2D(D.Y, -D.X).GetSafeNormal(); // outward (CCW profile)
+			const TArray<float> Cols = TrimBreakpoints(Layout.Across, W);
+
+			for (int32 r = 0; r + 1 < Frames.Num(); ++r)
+			{
+				const FRampFrame& FA = Frames[r];
+				const FRampFrame& FB = Frames[r + 1];
+				const float VA = TrimCoord(Layout.Along, FA.Distance, Length);
+				const float VB = TrimCoord(Layout.Along, FB.Distance, Length);
+				const FVector N = ((FA.Right + FB.Right) * N2.X + (FA.Up + FB.Up) * N2.Y).GetSafeNormal();
+				const FVector Across = ((FA.Right + FB.Right) * Dn.X + (FA.Up + FB.Up) * Dn.Y).GetSafeNormal();
+				for (int32 c = 0; c + 1 < Cols.Num(); ++c)
+				{
+					const float C0 = Cols[c], C1 = Cols[c + 1];
+					const float U0 = TrimCoord(Layout.Across, C0, W);
+					const float U1 = TrimCoord(Layout.Across, C1, W);
+					// Tangent follows +U on the surface; mirrored stretches flip it.
+					const FVector Tangent = (U1 >= U0) ? Across : -Across;
+					const int32 Base = M.Vertices.Num();
+					const FVector2D Q0 = P0 + Dn * C0, Q1 = P0 + Dn * C1;
+					M.Vertices.Append({ ToWorld(FA, Q0), ToWorld(FA, Q1), ToWorld(FB, Q0), ToWorld(FB, Q1) });
+					M.UVs.Append({ FVector2D(U0, VA), FVector2D(U1, VA), FVector2D(U0, VB), FVector2D(U1, VB) });
+					for (int32 k = 0; k < 4; ++k) { M.Normals.Add(N); M.Tangents.Add(Tangent); }
+					AddTri(M, Base, Base + 2, Base + 3, N);
+					AddTri(M, Base, Base + 3, Base + 1, N);
+				}
+			}
+		}
+
+		// End caps: the profile's bounding box mapped onto a plain region of the texture.
+		FVector2D Min(TNumericLimits<float>::Max()), Max(-TNumericLimits<float>::Max());
+		for (const FVector2D& P : Profile.Points) { Min = FVector2D::Min(Min, P); Max = FVector2D::Max(Max, P); }
+		const FVector2D Size = (Max - Min).ComponentMax(FVector2D(1.0, 1.0));
+		for (int32 Cap = 0; Cap < 2; ++Cap)
+		{
+			if ((Cap == 0 && !bCapStart) || (Cap == 1 && !bCapEnd)) { continue; }
+			const FRampFrame& F = Cap == 0 ? Path[0] : Path.Last();
+			const FVector N = Cap == 0 ? -F.Forward : F.Forward;
+			const int32 Base = M.Vertices.Num();
+			for (const FVector2D& P : Profile.Points)
+			{
+				M.Vertices.Add(ToWorld(F, P));
+				M.Normals.Add(N);
+				M.Tangents.Add(F.Right);
+				M.UVs.Add(Layout.CapUVMin + (P - Min) / Size * (Layout.CapUVMax - Layout.CapUVMin));
+			}
+			for (int32 i = 1; i + 1 < NP; ++i) { AddTri(M, Base, Base + i, Base + i + 1, N); }
+		}
+		return M;
+	}
+}
+
+namespace SurfRampGeometry
+{
+	FMeshData MakeRampVisualMesh(const FRampShape& Shape, const FSegment& S, const FTrimLayout& Layout)
+	{
+		const FProfile Profile = Shape.bOneSided
+			? MakeHalfPrismProfile(Shape.FaceAngleDeg, Shape.Height, Shape.bMirrored)
+			: MakePrismProfile(Shape.FaceAngleDeg, Shape.Height);
+		return SweepTrimmed(Profile, MakeSegmentPath(S), Layout);
+	}
+}

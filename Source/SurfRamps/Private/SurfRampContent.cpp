@@ -8,6 +8,7 @@
 #include "TimerManager.h"
 #include "Engine/Texture2D.h"
 #include "Materials/Material.h"
+#include "FGFactoryColoringTypes.h"
 
 #define LOCTEXT_NAMESPACE "SurfRamps"
 
@@ -18,6 +19,7 @@ namespace
 	const TCHAR* const ConcretePath  = TEXT("/Game/FactoryGame/Resource/Parts/Cement/Desc_Cement.Desc_Cement_C");
 	const TCHAR* const BuildGunPath  = TEXT("/Game/FactoryGame/Equipment/BuildGun/BP_BuildGun.BP_BuildGun_C");
 	const TCHAR* const CategoryPath  = TEXT("/Game/FactoryGame/Interface/UI/InGame/BuildMenu/BuildCategories/BC_Organization.BC_Organization_C");
+	const TCHAR* const ConcreteSwatchPath = TEXT("/Game/FactoryGame/Buildable/-Shared/Customization/Swatches/SwatchDesc_Concrete.SwatchDesc_Concrete_C");
 	const TCHAR* const SmallIconPath = TEXT("/Game/FactoryGame/Buildable/Building/Catwalk/UI/IconDesc_CatwalkRamp_256.IconDesc_CatwalkRamp_256");
 	const TCHAR* const BigIconPath   = TEXT("/Game/FactoryGame/Buildable/Building/Catwalk/UI/IconDesc_CatwalkRamp_512.IconDesc_CatwalkRamp_512");
 
@@ -127,8 +129,10 @@ bool SurfRampContent::InitContentDefaults()
 	UTexture2D* SmallIcon = LoadOrWarn<UTexture2D>(SmallIconPath, bOk);
 	UTexture2D* BigIcon = LoadOrWarn<UTexture2D>(BigIconPath, bOk);
 	const FSoftClassPath BuildGun(BuildGunPath);
+	const TSubclassOf<UFGFactoryCustomizationDescriptor_Swatch> ConcreteSwatch =
+		LoadClassOrWarn<UFGFactoryCustomizationDescriptor_Swatch>(ConcreteSwatchPath, bOk);
 	// Same reason: these are only referenced from our native CDOs, so keep them alive explicitly.
-	for (UObject* Obj : TArray<UObject*>{ Concrete.Get(), Category.Get(), SmallIcon, BigIcon })
+	for (UObject* Obj : TArray<UObject*>{ Concrete.Get(), Category.Get(), SmallIcon, BigIcon, ConcreteSwatch.Get() })
 	{
 		if (Obj) { Obj->AddToRoot(); }
 	}
@@ -144,6 +148,10 @@ bool SurfRampContent::InitContentDefaults()
 			: TSubclassOf<UFGCategory>(USC_SurfRamps_TwoSided::StaticClass());
 		V.Descriptor.GetDefaultObject()->Setup(V.Buildable, SmallIcon, BigIcon, Category, Section, Priority);
 		V.Recipe.GetDefaultObject()->Setup(V.Name, V.Descriptor, Concrete, BuildGun);
+		if (ConcreteSwatch)
+		{
+			CastChecked<ASurfRampBuildable>(V.Buildable->GetDefaultObject())->SetDefaultSwatchOverride(ConcreteSwatch);
+		}
 		Recipes.Add(V.Recipe);
 		Priority += 1.0f;
 	}

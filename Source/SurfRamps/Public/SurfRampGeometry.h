@@ -146,6 +146,45 @@ namespace SurfRampGeometry
 	// The full ramp mesh for one segment (what the buildable and the hologram preview both render).
 	FMeshData MakeRampMesh(const FRampShape& Shape, const FSegment& S, bool bCapStart = true, bool bCapEnd = true);
 
+	// --- Visible-mesh texturing (FG concrete ramp trim sheet) -------------------------------------
+
+	// One texture axis of the trim mapping. Distance d across a face (or along a segment) of total
+	// width W maps to a texture coordinate: within BorderCm of either side it runs EdgeUV -> InnerUV
+	// (the border trim); further in it ping-pongs InnerUV <-> CenterUV every HalfPeriodCm (mirrored
+	// plain concrete), so borders only ever appear at the real edges.
+	struct FTrimAxis
+	{
+		float EdgeUV = 0.0f;
+		float InnerUV = 0.0f;
+		float CenterUV = 0.0f;
+		float BorderCm = 40.0f;
+		float HalfPeriodCm = 360.0f;
+	};
+
+	// Layout of TX_ConcreteRamp_BC (2048x1024, ~0.909 cm/px): the left strip is one ramp surface,
+	// mirrored at x=0 (centre), border at the outer edge (x 395..440) and at both ends (y 20..110),
+	// panel joint at y 510. Caps use a plain region.
+	struct FTrimLayout
+	{
+		FTrimAxis Across { 440.0f / 2048.0f, 395.0f / 2048.0f, 2.0f / 2048.0f, 40.9f, 357.2f };
+		FTrimAxis Along  { 20.0f / 1024.0f, 110.0f / 1024.0f, 510.0f / 1024.0f, 81.8f, 363.6f };
+		FVector2D CapUVMin { 680.0f / 2048.0f, 610.0f / 1024.0f };
+		FVector2D CapUVMax { 1050.0f / 2048.0f, 990.0f / 1024.0f };
+	};
+
+	float TrimCoord(const FTrimAxis& Axis, float D, float Width);
+	// Every distance where TrimCoord has a kink (plus 0, W and W/2), strictly increasing.
+	TArray<float> TrimBreakpoints(const FTrimAxis& Axis, float Width);
+
+	// The VISIBLE mesh: same surface as Sweep (vertices on its faces), split into quads at the trim
+	// breakpoints (unshared vertices per quad, exact UVs/tangents). Collision keeps using Sweep.
+	FMeshData SweepTrimmed(const FProfile& Profile, const TArray<FRampFrame>& Path, const FTrimLayout& Layout,
+		bool bCapStart = true, bool bCapEnd = true);
+
+	// The VISIBLE ramp mesh (trim-sheet mapped, finer quads) for a shape/segment; MakeRampMesh stays the
+	// collision mesh.
+	FMeshData MakeRampVisualMesh(const FRampShape& Shape, const FSegment& S, const FTrimLayout& Layout = FTrimLayout());
+
 	// Sweep Profile along Path: one flat-shaded strip per profile edge (welded along the path), plus
 	// fan-triangulated end caps (profiles here are star-shaped from point 0), each optional so chained
 	// joins can omit them. Triangles are wound for UE's convention (front face where (C-A)x(B-A)

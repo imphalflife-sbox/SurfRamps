@@ -345,3 +345,15 @@ placeholder.
      list), then switch to the normal material.
 5. **End caps aren't tile-aligned yet** (they use plain cm / 400 UVs). Fix in the same pass if the
    mismatch is visible.
+6. **Material sets (user, 2026-11-27).** Ramps should start with the base FICSIT ramp texture
+   (`FicsitSet/MI_Foundation_FicsitSet_Ramp_01`), and the player can switch them to Concrete,
+   Asphalt, Polished Concrete or Grip Metal in the customizer, like vanilla foundations.
+   **Switching changes only the texture, never the segment's shape.**
+   - FG's material customization maps a buildable class to a recipe for each material
+     (`UFGFactoryCustomizationDescriptor_Material::mBuildableMap` / `AddType`) and swaps the class.
+     A plain swap would lose the segment, so either the segment data has to carry across the swap,
+     or the ramp handles `CustomizationData.MaterialDesc` itself by swapping its render material
+     in place.
+   - The trim mapping (`FTrimLayout`) was measured on `TX_ConcreteRamp_BC`. Check that the other
+     sets' ramp textures (Ficsit, Asphalt, PolishedConcrete, GripMetal) use the same layout; FModel
+     PNG exports are needed.

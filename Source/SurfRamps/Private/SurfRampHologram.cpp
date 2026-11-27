@@ -267,7 +267,7 @@ void ASurfRampHologram::UpdatePreview(bool bShowSegment)
 	FSegment Local = mSeg;
 	Local.P0 -= mSeg.P0;
 	Local.P1 -= mSeg.P0;
-	const FMeshData Mesh = MakeRampMesh(GetShape(), Local);
+	const FMeshData Mesh = MakeRampVisualMesh(GetShape(), Local);
 	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
 		TArray<FLinearColor>(), ASurfRampBuildable::ToProcTangents(Mesh), /*bCreateCollision*/ false);
 	SetPlacementMaterialState(GetHologramMaterialState());
@@ -284,7 +284,7 @@ void ASurfRampHologram::ShowMarker(const FVector& At, const FVector& Dir, const 
 	Stub.StartUp = Up;
 	mPreview->SetWorldLocationAndRotation(At, FRotator::ZeroRotator);
 	mPreview->ClearAllMeshSections();
-	const FMeshData Mesh = MakeRampMesh(GetShape(), Stub);
+	const FMeshData Mesh = MakeRampVisualMesh(GetShape(), Stub);
 	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
 		TArray<FLinearColor>(), ASurfRampBuildable::ToProcTangents(Mesh), /*bCreateCollision*/ false);
 	SetPlacementMaterialState(GetHologramMaterialState());

@@ -36,6 +36,9 @@ public:
 	/** The open end to chain from: bEnd = the drawn end, else the start (extending backwards). */
 	SurfRampGeometry::FSegmentEnd GetOpenEnd(bool bEnd) const;
 
+	/** Default paint (set on the CDOs at content init): the concrete swatch, like FG's concrete foundations. */
+	void SetDefaultSwatchOverride(TSubclassOf<class UFGFactoryCustomizationDescriptor_Swatch> Swatch) { mDefaultSwatchCustomizationOverride = Swatch; }
+
 	bool  IsOneSided() const { return mOneSided; }
 	bool  IsMirrored() const { return mMirrored; }
 	float GetProfileHeight() const { return mProfileHeight; }

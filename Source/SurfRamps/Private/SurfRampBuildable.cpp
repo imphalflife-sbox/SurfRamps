@@ -165,11 +165,17 @@ FMeshData ASurfRampBuildable::BuildMeshFromState(const FSegment& LocalSeg, const
 void ASurfRampBuildable::RebuildMesh()
 {
 	if (mRampMesh == nullptr) { return; }
-	const FMeshData Mesh = BuildMeshFromState(GetLocalSegment(), GetShape());
+	// Section 0: what you see (trim-sheet mapped, finer quads), no collision.
+	// Section 1: what you surf on (the smooth welded sweep), collision only, hidden.
+	const FMeshData Visual = MakeRampVisualMesh(GetShape(), GetLocalSegment());
+	const FMeshData Collision = BuildMeshFromState(GetLocalSegment(), GetShape());
 	const TArray<FLinearColor> NoColors;
 	mRampMesh->ClearAllMeshSections();
-	mRampMesh->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
-		NoColors, ToProcTangents(Mesh), /*bCreateCollision*/ true);
+	mRampMesh->CreateMeshSection_LinearColor(0, Visual.Vertices, Visual.Triangles, Visual.Normals, Visual.UVs,
+		NoColors, ToProcTangents(Visual), /*bCreateCollision*/ false);
+	mRampMesh->CreateMeshSection_LinearColor(1, Collision.Vertices, Collision.Triangles, Collision.Normals, Collision.UVs,
+		NoColors, ToProcTangents(Collision), /*bCreateCollision*/ true);
+	mRampMesh->SetMeshSectionVisible(1, false);
 	mRampMesh->SetMaterial(0, SurfRampContent::GetRampMaterial());
 	// Re-apply paint (custom primitive data lives on the component, but keep it in sync after a rebuild).
 	ApplyCustomizationData_Native(mCustomizationData);
