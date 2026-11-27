@@ -231,7 +231,9 @@ void ASurfRampHologram::RebuildSegment(const FVector& P1)
 {
 	if (mChain.IsSet())
 	{
-		mSeg = ChainSegment(mChain.GetValue(), P1, 0.0f); // leaves in the direction the previous one ended
+		// Steep ends snap into the vertical plane of the start direction (no twisting climbs).
+		const FVector P1c = ConstrainSteepEnd(mChain->Location, mChain->Tangent, P1);
+		mSeg = ChainSegment(mChain.GetValue(), P1c, 0.0f); // leaves in the direction the previous one ended
 		mSegMirrored = mMirrored;
 	}
 	else
@@ -242,11 +244,12 @@ void ASurfRampHologram::RebuildSegment(const FVector& P1)
 		FVector T0 = StartDir();
 		const bool bFlip = FVector::DotProduct(P1 - mStart, T0) < 0.0;
 		if (bFlip) { T0 = -T0; }
+		const FVector P1c = ConstrainSteepEnd(mStart, T0, P1); // steep ends: no twisting climbs
 		mSeg = FSegment();
 		mSeg.P0 = mStart;
 		mSeg.T0 = T0;
-		mSeg.P1 = P1;
-		mSeg.T1 = ArcEndTangent(mStart, T0, P1);
+		mSeg.P1 = P1c;
+		mSeg.T1 = ArcEndTangent(mStart, T0, P1c);
 		if (!mWallNormal.IsZero())
 		{
 			const FWallStart W = MakeWallStart(mWallNormal, T0);
@@ -534,7 +537,8 @@ void ASurfRampHologram::CheckValidPlacement()
 		const TCHAR* Text = Reason == 0 ? Names[0] : Reason == 1 ? Names[1]
 			: mError == ESegmentError::TooShort ? TEXT("segment too short (< 2 m)")
 			: mError == ESegmentError::TooLong ? TEXT("segment too long (> 60 m)")
-			: TEXT("end is behind the start / bend over 180 deg");
+			: mError == ESegmentError::PastVertical ? TEXT("curves past vertical -- chain a second segment")
+			: TEXT("end is behind the start");
 		UE_LOG(LogTemp, Log, TEXT("[Surf] Placement: %s (chord %.0f cm)"), Text, (mSeg.P1 - mSeg.P0).Size());
 	}
 }

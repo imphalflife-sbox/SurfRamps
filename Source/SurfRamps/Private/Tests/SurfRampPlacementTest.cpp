@@ -54,11 +54,6 @@ bool FSurfPlaceValidateTest::RunTest(const FString&)
 	TestTrue(TEXT("7000 cm is too long"), ValidateSegment(Straight(7000.0f)) == ESegmentError::TooLong);
 	TestTrue(TEXT("3000 cm straight is fine"), ValidateSegment(Straight(3000.0f)) == ESegmentError::None);
 
-	FSegment Half;
-	Half.T0 = FVector(1, 0, 0);
-	Half.P1 = FVector(0, 0, 2000);
-	Half.T1 = ArcEndTangent(Half.P0, Half.T0, Half.P1); // exactly -T0
-	TestTrue(TEXT("exact 180 deg bend is allowed"), ValidateSegment(Half) == ESegmentError::None);
 
 	FSegment Behind;
 	Behind.T0 = FVector(1, 0, 0);
@@ -141,5 +136,37 @@ bool FSurfPlaceRayDistTest::RunTest(const FString&)
 		FMath::IsNearlyEqual(RayPointDistance(FVector(500, 0, 0), Start, Dir, 6000.0f), 0.0f, 0.01f));
 	TestTrue(TEXT("point behind the viewer: never snaps"), RayPointDistance(FVector(-500, 10, 0), Start, Dir, 6000.0f) > 1.0e6f);
 	TestTrue(TEXT("point beyond reach: never snaps"), RayPointDistance(FVector(7000, 10, 0), Start, Dir, 6000.0f) > 1.0e6f);
+	return true;
+}
+
+// Upward/downward curves: a single segment may not curve past vertical (its steepest point must be an
+// end), and a steep end is snapped into the start's vertical plane so the climb doesn't twist.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfPlaceVerticalRulesTest, "SurfRamps.Placement.VerticalRules", PlacementTestFlags)
+bool FSurfPlaceVerticalRulesTest::RunTest(const FString&)
+{
+	// Snap: a steep end with sideways drift moves into the vertical plane of the start direction.
+	const FVector Snapped = ConstrainSteepEnd(FVector::ZeroVector, FVector(1, 0, 0), FVector(1000, 300, 1000));
+	TestTrue(TEXT("steep end: drift removed"), FMath::Abs(Snapped.Y) < 0.01f);
+	TestTrue(TEXT("steep end: keeps its height"), FMath::IsNearlyEqual(Snapped.Z, 1000.0, 0.01));
+	// A shallow end is left alone.
+	const FVector Shallow(3000, 800, 300);
+	TestTrue(TEXT("shallow end untouched"), ConstrainSteepEnd(FVector::ZeroVector, FVector(1, 0, 0), Shallow).Equals(Shallow, 0.01));
+	// Starting vertical: nothing to snap to (any heading is a vertical plane already).
+	const FVector FromVertical(-1000, 300, 1000);
+	TestTrue(TEXT("vertical start untouched"), ConstrainSteepEnd(FVector::ZeroVector, FVector(0, 0, 1), FromVertical).Equals(FromVertical, 0.01));
+
+	auto Seg = [](const FVector& T0, const FVector& P1)
+	{
+		FSegment S;
+		S.T0 = T0;
+		S.P1 = P1;
+		S.T1 = ArcEndTangent(S.P0, S.T0, S.P1);
+		S.StartUp = FVector(0, 0, 1);
+		return S;
+	};
+	TestTrue(TEXT("quarter circle up to vertical is fine"), ValidateSegment(Seg(FVector(1, 0, 0), FVector(1000, 0, 1000))) == ESegmentError::None);
+	TestTrue(TEXT("over the top in one segment is refused"), ValidateSegment(Seg(FVector(1, 0, 0), FVector(0, 0, 2000))) == ESegmentError::PastVertical);
+	TestTrue(TEXT("down past straight-down in one segment is refused"), ValidateSegment(Seg(FVector(1, 0, 0), FVector(0, 0, -2000))) == ESegmentError::PastVertical);
+	TestTrue(TEXT("from vertical, over the top (chained quarter) is fine"), ValidateSegment(Seg(FVector(0, 0, 1), FVector(-1000, 0, 1000))) == ESegmentError::None);
 	return true;
 }

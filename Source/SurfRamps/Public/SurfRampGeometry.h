@@ -115,7 +115,12 @@ namespace SurfRampGeometry
 	// start (or beyond MaxReach), returns the point MaxReach along the ray instead.
 	FVector AimOnPlane(const FVector& RayStart, const FVector& RayDir, const FVector& P, const FVector& N, float MaxReach = 6000.0f);
 
-	enum class ESegmentError : uint8 { None, TooShort, TooLong, BendTooSharp };
+	enum class ESegmentError : uint8 { None, TooShort, TooLong, BendTooSharp, PastVertical };
+
+	// Steep segments: if the arc from (P0, T0) to P1 would end steeper than ~70 deg and T0 itself is not
+	// steep, P1 is moved into the vertical plane through P0 containing T0 (keeps its height and its
+	// distance along that heading). Keeps climbs/dives from twisting as they approach vertical.
+	FVector ConstrainSteepEnd(const FVector& P0, const FVector& T0, const FVector& P1);
 
 	// Chord length in [MinChord, MaxChord], bend <= MaxBendDeg, and the end not behind the start.
 	ESegmentError ValidateSegment(const FSegment& S, float MinChord = 200.0f, float MaxChord = 6000.0f, float MaxBendDeg = 180.0f);

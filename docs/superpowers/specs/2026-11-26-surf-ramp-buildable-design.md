@@ -357,3 +357,17 @@ placeholder.
    - The trim mapping (`FTrimLayout`) was measured on `TX_ConcreteRamp_BC`. Check that the other
      sets' ramp textures (Ficsit, Asphalt, PolishedConcrete, GripMetal) use the same layout; FModel
      PNG exports are needed.
+
+## Rule changes from play-testing (2026-11-27)
+- **Ramps never roll about their direction of travel.** The sideways axis is always horizontal,
+  so the ridge points up and the faces keep their true slope. A ramp goes upside down only by
+  being drawn through vertical. (Replaces the rotation-minimizing frames.)
+- **A single segment may not curve past vertical**, up or down: its steepest point must be at one
+  of its ends. This replaces "bend ≤ 180°". Loops are built from chained quarter circles. A
+  segment that starts vertical always curves in a vertical plane, so it rolls over cleanly.
+- **Steep ends (more than about 70°) snap into the start's vertical plane**, so climbs and dives
+  don't twist as they approach vertical.
+- **The wheel turns direction** (start yaw, then end yaw) instead of rolling the ramp. Pulling
+  the end to the far side of the start flips the start direction.
+- **Placement uses only our own rules** (aim under cursor, chord 2–60 m, end not behind the start,
+  no curving past vertical). Each refusal is logged as `[Surf] Placement: <reason>`.

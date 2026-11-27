@@ -403,6 +403,17 @@ namespace SurfRampGeometry
 		if (FVector::DotProduct(Chord / Len, S.T0.GetSafeNormal()) < -1e-3) { return ESegmentError::BendTooSharp; }
 		const double Bend = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(S.T0.GetSafeNormal(), S.T1.GetSafeNormal()), -1.0, 1.0)));
 		if (Bend > MaxBendDeg + 0.5) { return ESegmentError::BendTooSharp; }
+		// No curving past vertical in one segment: the steepest point must be an end (chain quarter
+		// circles for loops). Otherwise the upright frames would have to twist near vertical.
+		{
+			const TArray<FRampFrame> Path = MakeSegmentPath(S);
+			const double EndSteep = FMath::Max(FMath::Abs(Path[0].Forward.Z), FMath::Abs(Path.Last().Forward.Z));
+			for (int32 i = 1; i + 1 < Path.Num(); ++i)
+			{
+				const double Z = FMath::Abs(Path[i].Forward.Z);
+				if (Z > 0.94 && Z > EndSteep + 1e-3) { return ESegmentError::PastVertical; }
+			}
+		}
 		return ESegmentError::None;
 	}
 
@@ -600,5 +611,19 @@ namespace SurfRampGeometry
 			? MakeHalfPrismProfile(Shape.FaceAngleDeg, Shape.Height, Shape.bMirrored)
 			: MakePrismProfile(Shape.FaceAngleDeg, Shape.Height);
 		return SweepTrimmed(Profile, MakeSegmentPath(S), Layout);
+	}
+}
+
+namespace SurfRampGeometry
+{
+	FVector ConstrainSteepEnd(const FVector& P0, const FVector& T0, const FVector& P1)
+	{
+		constexpr double SteepZ = 0.94; // ~70 deg
+		const FVector T = T0.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		if (FMath::Abs(T.Z) > SteepZ) { return P1; } // starting (near) vertical: any heading is a vertical plane
+		if (FMath::Abs(ArcEndTangent(P0, T, P1).Z) <= SteepZ) { return P1; }
+		const FVector H = FVector(T.X, T.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		const FVector D = P1 - P0;
+		return P0 + H * FVector::DotProduct(D, H) + FVector::UpVector * D.Z; // drop the sideways drift
 	}
 }
