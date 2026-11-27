@@ -6,6 +6,7 @@
 #include "FGSchematic.h"
 #include "Module/GameWorldModule.h"
 #include "Unlocks/FGUnlockRecipe.h"
+#include "FGBuildSubCategory.h"
 #include "SurfRampContent.generated.h"
 
 /**
@@ -14,6 +15,18 @@
  * (Concrete, build gun, menu category, placeholder icon) are resolved at the module's CONSTRUCTION
  * phase via SurfRampContent::InitContentDefaults(), before SML registers the schematic.
  */
+
+/** Our own build-menu sections (under Organization): one for one-sided, one for two-sided ramps. */
+UCLASS(Abstract)
+class SURFRAMPS_API USurfRampSubCategory : public UFGBuildSubCategory
+{
+	GENERATED_BODY()
+public:
+	void Setup(const FText& DisplayName, float MenuPriority, UTexture2D* Icon);
+};
+
+UCLASS() class SURFRAMPS_API USC_SurfRamps_OneSided : public USurfRampSubCategory { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API USC_SurfRamps_TwoSided : public USurfRampSubCategory { GENERATED_BODY() };
 
 UCLASS(Abstract)
 class SURFRAMPS_API USurfRampDescriptor : public UFGBuildingDescriptor

@@ -10,25 +10,30 @@ Fill in a **Result** line for each section. If something is wrong, the most usef
 `FactoryGame.log` lines that start with `[Surf]`, or the `LogSurfRamps` lines.
 
 ## 1. Build menu
-- Under **Organization → Ramps** there are six "Surf Ramp" entries: Two-Sided and One-Sided, each in
-  Small, Medium and Large. They're unlocked from the start (no milestone) and cost Concrete.
+- Under **Organization** there are two sections, **Surf Ramps (Two-Sided)** and
+  **Surf Ramps (One-Sided)**, each with **Small Ramp**, **Medium Ramp** and **Large Ramp**. They're unlocked from the start (no milestone) and cost Concrete.
 - The icon is a placeholder (the catwalk-ramp icon).
 - **Result:**
 
 ## 2. Placing
-1. Pick a Two-Sided Medium ramp and aim at the ground. Click to set the start.
-2. Look up or down: the start point rises. Click to set the height.
-3. Aim to draw the first segment. It's drawn level from the start, and the **mouse wheel** raises
-   or lowers the end. Click to build it.
-4. Keep going: the next segment should start from the end you just built and curve smoothly on
-   from it. Look at it **from the side** to bend it up or down, and **from above** to turn it.
-5. Try a segment that's too short (under 2 m), too long (over 60 m), or bent back behind its start.
-   The hologram should turn red, and clicking shouldn't build anything.
-6. Right-click while chaining: this should stop the chain and let you start a fresh ramp.
-- **Controls:** before drawing, a short grey stub shows where the ramp starts. While drawing,
-  the **wheel** nudges the end point and **Ctrl+wheel** banks (rolls) the end. **Right-click**
-  steps back: end -> height -> start, which also stops a chain. Say if any of these do
-  something else.
+Every point is placed like a normal building: **click a surface** for its position, then **move the
+cursor up/down** for its height and click again.
+1. Pick a Two-Sided Medium ramp. Click the ground (start position), raise/lower it, click (start height).
+2. Click a surface where the end goes (it can be lower: top of a hill, then the bottom), raise/lower
+   the end, click: the segment is built.
+3. Keep going: each next segment continues from the last end and curves on from it, again click a
+   surface, set the height, click.
+4. Try a too-short (under 2 m) or too-long (over 60 m) segment, or an end behind the start: the
+   hologram turns red and clicking builds nothing.
+5. While choosing an end position, aim at the sky: the preview stays, but you can't click until you
+   aim at a surface. During the height steps, aiming at the sky is fine.
+- **Controls:** the **wheel** turns the ramp like rotating a building: before drawing it turns the
+  start direction (the marker shows it; on a wall it flips which way the ramp runs along the wall),
+  and while drawing it turns the direction the ramp heads at its end (the curve follows). **Ctrl+wheel**
+  before drawing flips which side a one-sided ramp's face is on. **Right-click** steps back one step
+  (and stops a chain).
+- **Also check:** the preview no longer drifts or rotates away from the cursor, and aiming past max
+  range then into a wall no longer crashes.
 - **Result:**
 
 ## 3. Going vertical
@@ -41,7 +46,7 @@ Fill in a **Result** line for each section. If something is wrong, the most usef
 ## 4. Walls and one-sided ramps
 - Pick a One-Sided ramp and click on a wall, such as a foundation wall. The first segment runs along
   the wall, its flat back flush against it, with the face sloping away.
-- Before you click a ground start, does the **wheel** flip which side the face is on?
+- Before you click a ground start, does **Ctrl+wheel** flip which side the face is on?
 - Surf the wall ramp.
 - **Result:**
 

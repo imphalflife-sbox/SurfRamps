@@ -9,11 +9,13 @@ class UProceduralMeshComponent;
 class ASurfRampBuildable;
 
 /**
- * Build-gun hologram for surf ramps. Steps: Start (aim at ground, a wall, or an existing ramp's open
- * end) -> Height (fresh ground starts: look up/down to lift the start) -> End (draw the segment on a
- * plane through the start that contains the current direction and faces the camera; wheel nudges
- * the end out of that plane, the rotate input rolls it). Clicking in End builds the segment and the
- * hologram keeps going from its end (chaining) until the build gun is put away.
+ * Build-gun hologram for surf ramps. Every point is placed like a normal structure: click a surface
+ * to set its position, then move the cursor up/down to set its height and click again.
+ *   Start (surface, wall, or an existing ramp's open end) -> StartHeight -> EndPos -> EndHeight -> build,
+ * then it keeps chaining from the new end (EndPos -> EndHeight -> build ...). Continuing an existing
+ * ramp skips the start steps. Right-click steps back. The wheel turns the ramp like rotating a normal
+ * building: the start direction before drawing, the end direction while drawing (Ctrl+wheel before
+ * drawing flips a one-sided face).
  */
 UCLASS()
 class SURFRAMPS_API ASurfRampHologram : public AFGBuildableHologram
@@ -25,6 +27,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual bool IsValidHitResult(const FHitResult& HitResult) const override;
+	virtual void OnInvalidHitResult() override;
 	virtual void SetHologramLocationAndRotation(const FHitResult& HitResult) override;
 	virtual bool DoMultiStepPlacement(bool bIsInputFromARelease) override;
 	virtual void Scroll(int32 Delta) override;
@@ -32,7 +35,7 @@ public:
 	virtual int32 GetBaseCostMultiplier() const override;
 	virtual void SerializeConstructMessage(FArchive& Ar, FNetConstructionID Id) override;
 	virtual void SetPlacementMaterialState(EHologramMaterialState MaterialState) override;
-	/** Right-click: step back (End -> Height -> Start) and stop chaining. */
+	/** Right-click: step back (EndHeight -> EndPos -> StartHeight -> Start) and stop chaining. */
 	virtual bool IsChanged() const override;
 	virtual bool HandleReset() override;
 
@@ -43,32 +46,42 @@ protected:
 	virtual void ConfigureActor(AFGBuildable* InBuildable) const override;
 
 private:
-	enum class EStep : uint8 { Start, Height, End };
+	enum class EStep : uint8 { Start, StartHeight, EndPos, EndHeight };
 
 	const ASurfRampBuildable* GetRampCDO() const;
 	SurfRampGeometry::FRampShape GetShape() const;
-	bool GetView(const FHitResult& Hit, FVector& OutLoc, FVector& OutDir) const;
-	void UpdateEnd(const FVector& ViewLoc, const FVector& ViewDir);
+	bool GetView(FVector& OutLoc, FVector& OutDir) const;
+	/** Per-frame update; Hit may be empty (aiming at nothing). */
+	void UpdateFromAim(const FHitResult& HitResult);
+	/** Height steps: the point on the vertical line through Base under the aim, not below MinZ. */
+	FVector AimHeight(const FVector& Base, float MinZ, const FVector& ViewLoc, const FVector& ViewDir) const;
+	void RebuildSegment(const FVector& P1);
 	void UpdatePreview(bool bShowSegment);
-	/** Start/Height steps: a short stub of the ramp at the start so the player sees where it begins. */
+	/** Start steps: a short stub of the ramp at the start so the player sees where it begins. */
 	void ShowMarker(const FVector& At, const FVector& Dir, const FVector& Up);
-	bool IsRollModifierDown() const;
 	void ChainFrom(const SurfRampGeometry::FSegmentEnd& End, bool bMirrored);
+	/** The fresh ramp's start direction: the view (or along the wall) turned by the wheel. */
+	FVector StartDir() const;
+	bool IsModifierDown() const;
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> mPreview;
 
 	EStep mStep = EStep::Start;
-	bool  mHasStart = false;                   // Start step: a usable start is under the aim
-	FVector mStart = FVector::ZeroVector;      // start point (fresh)
-	float mGroundZ = 0.0f;                     // Height step: the start can't go below where it was picked
-	TOptional<TPair<SurfRampGeometry::FSegmentEnd, bool>> mPendingChain; // applied next update (after FG constructs)
+	bool  mAimInvalid = true;                  // the current position step has nothing under the aim
+	FVector mStart = FVector::ZeroVector;      // fresh start point
+	float mStartMinZ = -1.0e9f;                // the start can't go below the floor it was clicked on
+	FVector mStartView = FVector::ForwardVector; // horizontal view direction when the start was picked
 	FVector mWallNormal = FVector::ZeroVector; // non-zero for a wall start
-	TOptional<SurfRampGeometry::FSegmentEnd> mChain; // set when continuing from a ramp end
-	TOptional<SurfRampGeometry::FSegmentEnd> mSnapCandidate; // Start step: an open end under the aim
+	FVector mEndBase = FVector::ZeroVector;    // EndPos: the clicked surface point (x/y of the end)
+	float mEndMinZ = -1.0e9f;                  // the end can't go below the floor it was clicked on
+	TOptional<SurfRampGeometry::FSegmentEnd> mChain;          // continuing from a ramp end
+	TOptional<SurfRampGeometry::FSegmentEnd> mSnapCandidate;  // Start step: an open end under the aim
 	bool  mSnapMirrored = false;
-	float mScrollOffset = 0.0f;  // End step: cm along the drawing-plane normal
-	float mEndRoll = 0.0f;       // End step: roll at the end (deg)
+	TOptional<TPair<SurfRampGeometry::FSegmentEnd, bool>> mPendingChain; // applied next update (after FG constructs)
+	float mStartYaw = 0.0f;      // wheel: start direction turned from the view (deg)
+	bool  mWallReverse = false;  // wheel on a wall start: run the other way along the wall
+	float mEndYaw = 0.0f;        // wheel: end direction turned from the smooth arc (deg)
 	bool  mMirrored = false;     // one-sided face side
 
 	// The segment being drawn (world space) and its validity; this is what gets constructed.

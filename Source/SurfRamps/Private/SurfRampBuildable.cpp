@@ -161,12 +161,12 @@ void ASurfRampBuildable::RebuildMesh()
 		mHologramClass = ASurfRampHologram::StaticClass(); \
 	}
 
-SURF_RAMP_VARIANT(ASurfRamp_TwoSided_S, false, 200.0f, LOCTEXT("TwoS", "Surf Ramp (Two-Sided, Small)"),  LOCTEXT("TwoSD", "A 2 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
-SURF_RAMP_VARIANT(ASurfRamp_TwoSided_M, false, 400.0f, LOCTEXT("TwoM", "Surf Ramp (Two-Sided, Medium)"), LOCTEXT("TwoMD", "A 4 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
-SURF_RAMP_VARIANT(ASurfRamp_TwoSided_L, false, 800.0f, LOCTEXT("TwoL", "Surf Ramp (Two-Sided, Large)"),  LOCTEXT("TwoLD", "An 8 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
-SURF_RAMP_VARIANT(ASurfRamp_OneSided_S, true,  200.0f, LOCTEXT("OneS", "Surf Ramp (One-Sided, Small)"),  LOCTEXT("OneSD", "A 2 m one-sided surf ramp with a flat back for walls."))
-SURF_RAMP_VARIANT(ASurfRamp_OneSided_M, true,  400.0f, LOCTEXT("OneM", "Surf Ramp (One-Sided, Medium)"), LOCTEXT("OneMD", "A 4 m one-sided surf ramp with a flat back for walls."))
-SURF_RAMP_VARIANT(ASurfRamp_OneSided_L, true,  800.0f, LOCTEXT("OneL", "Surf Ramp (One-Sided, Large)"),  LOCTEXT("OneLD", "An 8 m one-sided surf ramp with a flat back for walls."))
+SURF_RAMP_VARIANT(ASurfRamp_TwoSided_S, false, 200.0f, LOCTEXT("TwoS", "Small Ramp"),  LOCTEXT("TwoSD", "A 2 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
+SURF_RAMP_VARIANT(ASurfRamp_TwoSided_M, false, 400.0f, LOCTEXT("TwoM", "Medium Ramp"), LOCTEXT("TwoMD", "A 4 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
+SURF_RAMP_VARIANT(ASurfRamp_TwoSided_L, false, 800.0f, LOCTEXT("TwoL", "Large Ramp"),  LOCTEXT("TwoLD", "An 8 m two-sided surf ramp. Draw it like a pipe, straight into the air."))
+SURF_RAMP_VARIANT(ASurfRamp_OneSided_S, true,  200.0f, LOCTEXT("OneS", "Small Ramp"),  LOCTEXT("OneSD", "A 2 m one-sided surf ramp with a flat back for walls."))
+SURF_RAMP_VARIANT(ASurfRamp_OneSided_M, true,  400.0f, LOCTEXT("OneM", "Medium Ramp"), LOCTEXT("OneMD", "A 4 m one-sided surf ramp with a flat back for walls."))
+SURF_RAMP_VARIANT(ASurfRamp_OneSided_L, true,  800.0f, LOCTEXT("OneL", "Large Ramp"),  LOCTEXT("OneLD", "An 8 m one-sided surf ramp with a flat back for walls."))
 
 #undef SURF_RAMP_VARIANT
 #undef LOCTEXT_NAMESPACE

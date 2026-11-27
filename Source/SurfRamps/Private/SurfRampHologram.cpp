@@ -13,30 +13,44 @@ using namespace SurfRampGeometry;
 
 namespace
 {
-	constexpr float SnapRadius = 300.0f;      // cm: aim this close to an open ramp end to extend it
-	constexpr float MaxReach = 6000.0f;       // cm: drawing-plane aim clamp (= max segment chord)
-	constexpr float ScrollStep = 100.0f;      // cm per wheel notch (end point out of the plane)
-	constexpr float RollStep = 5.0f;          // deg per rotate notch
-	constexpr double ChainRespawnWindow = 1.0; // s: a hologram spawned this soon after a build continues from it
+	constexpr float SnapRadius = 300.0f;        // cm: aim this close to an open ramp end to extend it
+	constexpr float MaxReach = 6000.0f;         // cm: height-step aim clamp (= max segment chord)
+	constexpr float YawStep = 15.0f;            // deg per wheel notch (start or end direction)
+	constexpr float NoFloor = -1.0e9f;          // "no minimum height" (clicked a wall, not a floor)
+	constexpr double ChainRespawnWindow = 1.0;  // s: a hologram spawned this soon after a build continues from it
 
 	// The end of the last segment this client built, so a hologram the build gun re-spawns right
 	// after constructing keeps chaining. Client/local only, like the hologram itself.
 	TOptional<FSegmentEnd> GLastBuiltEnd;
 	bool   GLastBuiltMirrored = false;
 	double GLastBuiltTime = -1000.0;
+
+	FVector Flat(const FVector& V)
+	{
+		return FVector(V.X, V.Y, 0.0f).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	}
+
+	// Horizontal direction along a wall, oriented with the view.
+	FVector AlongWall(const FVector& WallNormal, const FVector& ViewFlat)
+	{
+		FVector Along = FVector::CrossProduct(WallNormal, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, ViewFlat);
+		return (Along | ViewFlat) < 0.0 ? -Along : Along;
+	}
 }
 
 ASurfRampHologram::ASurfRampHologram()
 {
+	if (RootComponent == nullptr)
+	{
+		SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("HologramRoot")));
+	}
 	mPreview = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("RampPreview"));
-	if (RootComponent)
-	{
-		mPreview->SetupAttachment(RootComponent);
-	}
-	else
-	{
-		SetRootComponent(mPreview);
-	}
+	mPreview->SetupAttachment(RootComponent);
+	// The build gun rotates/snaps the hologram actor on its own; the preview is pinned in world space
+	// (we place it every update) so it can't drift from the aim.
+	mPreview->SetUsingAbsoluteLocation(true);
+	mPreview->SetUsingAbsoluteRotation(true);
+	mPreview->SetUsingAbsoluteScale(true);
 	ASurfRampBuildable::SetupRampMeshComponent(mPreview, /*bCollision*/ false);
 	mPreview->SetCastShadow(false);
 }
@@ -69,12 +83,25 @@ FRampShape ASurfRampHologram::GetShape() const
 
 bool ASurfRampHologram::IsValidHitResult(const FHitResult& HitResult) const
 {
-	// Ramps are drawn in the air: after the start is picked every aim is usable (we intersect our
-	// own drawing plane). The start itself needs something to start from.
-	return mStep != EStep::Start || HitResult.bBlockingHit || mSnapCandidate.IsSet();
+	// Keep FG's contract: only real hits are "valid" (the build gun feeds valid hits into its own
+	// snapping/lightweight-instance code; claiming a miss was valid crashed it). Aiming at nothing
+	// during the height steps is handled in OnInvalidHitResult.
+	return Super::IsValidHitResult(HitResult);
 }
 
-bool ASurfRampHologram::GetView(const FHitResult& Hit, FVector& OutLoc, FVector& OutDir) const
+void ASurfRampHologram::OnInvalidHitResult()
+{
+	if (mStep == EStep::Start)
+	{
+		Super::OnInvalidHitResult(); // nothing to start from: FG hides the hologram as usual
+		return;
+	}
+	// Mid-placement, aiming at the sky is normal (height steps follow the view): stay visible.
+	SetActorHiddenInGame(false);
+	UpdateFromAim(FHitResult());
+}
+
+bool ASurfRampHologram::GetView(FVector& OutLoc, FVector& OutDir) const
 {
 	if (const APawn* Pawn = GetConstructionInstigator())
 	{
@@ -86,11 +113,7 @@ bool ASurfRampHologram::GetView(const FHitResult& Hit, FVector& OutLoc, FVector&
 			return true;
 		}
 	}
-	const FVector D = Hit.TraceEnd - Hit.TraceStart;
-	if (D.IsNearlyZero()) { return false; }
-	OutLoc = Hit.TraceStart;
-	OutDir = D.GetUnsafeNormal();
-	return true;
+	return false;
 }
 
 void ASurfRampHologram::ChainFrom(const FSegmentEnd& End, bool bMirrored)
@@ -98,94 +121,22 @@ void ASurfRampHologram::ChainFrom(const FSegmentEnd& End, bool bMirrored)
 	mChain = End;
 	mMirrored = bMirrored;
 	mWallNormal = FVector::ZeroVector;
-	mScrollOffset = 0.0f;
-	mEndRoll = End.RollDeg; // keep the bank continuous unless the player changes it
-	mHasStart = true;
-	mStep = EStep::End;
+	mEndYaw = 0.0f; // each new segment's end starts on the smooth arc
+	mAimInvalid = true;
+	mStep = EStep::EndPos;
 }
 
-void ASurfRampHologram::UpdateEnd(const FVector& ViewLoc, const FVector& ViewDir)
+FVector ASurfRampHologram::StartDir() const
 {
-	FVector ViewFlat(ViewDir.X, ViewDir.Y, 0.0f);
-	ViewFlat = ViewFlat.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-
-	FVector P0, N;
-	if (mChain.IsSet())
+	if (!mWallNormal.IsZero())
 	{
-		P0 = mChain->Location;
-		N = DrawPlaneNormal(mChain->Tangent, ViewDir);
+		const FVector Along = AlongWall(mWallNormal, mStartView);
+		return mWallReverse ? -Along : Along; // along the wall, so the flat back stays flush
 	}
-	else if (!mWallNormal.IsZero())
-	{
-		P0 = mStart;
-		N = mWallNormal; // the first segment of a wall ramp runs along the wall
-	}
-	else
-	{
-		P0 = mStart;
-		N = FVector::UpVector; // the first segment of a fresh ramp is drawn level; the wheel lifts it
-	}
-	const FVector P1 = AimOnPlane(ViewLoc, ViewDir, P0, N, MaxReach) + N * mScrollOffset;
-
-	if (mChain.IsSet())
-	{
-		mSeg = ChainSegment(mChain.GetValue(), P1, mEndRoll);
-	}
-	else
-	{
-		const FVector Dir = (P1 - P0).GetSafeNormal(UE_SMALL_NUMBER, ViewFlat);
-		mSeg = FSegment();
-		mSeg.P0 = P0;
-		mSeg.T0 = Dir;
-		mSeg.P1 = P1;
-		mSeg.T1 = Dir;
-		mSeg.Roll1Deg = mEndRoll;
-		if (!mWallNormal.IsZero())
-		{
-			const FWallStart W = MakeWallStart(mWallNormal, Dir);
-			mSeg.StartUp = W.StartUp;
-			mMirrored = W.bMirrored; // a one-sided wall ramp's flat back goes on the wall
-		}
-		else
-		{
-			mSeg.StartUp = MakeFreshStartUp(Dir, ViewFlat);
-		}
-	}
-	mError = ValidateSegment(mSeg);
+	return mStartView.RotateAngleAxis(mStartYaw, FVector::UpVector);
 }
 
-void ASurfRampHologram::UpdatePreview(bool bShowSegment)
-{
-	if (mPreview == nullptr) { return; }
-	mPreview->ClearAllMeshSections();
-	if (!bShowSegment) { return; }
-	FSegment Local = mSeg;
-	Local.P0 -= GetActorLocation();
-	Local.P1 -= GetActorLocation();
-	const FMeshData Mesh = MakeRampMesh(GetShape(), Local);
-	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
-		TArray<FLinearColor>(), TArray<FProcMeshTangent>(), /*bCreateCollision*/ false);
-	SetPlacementMaterialState(GetHologramMaterialState());
-}
-
-void ASurfRampHologram::ShowMarker(const FVector& At, const FVector& Dir, const FVector& Up)
-{
-	// A 2 m stub of the actual ramp shape, built in the hologram's local space (actor sits at At).
-	FSegment Stub;
-	Stub.P0 = FVector::ZeroVector;
-	Stub.T0 = Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-	Stub.P1 = Stub.T0 * 200.0f;
-	Stub.T1 = Stub.T0;
-	Stub.StartUp = Up;
-	if (mPreview == nullptr) { return; }
-	mPreview->ClearAllMeshSections();
-	const FMeshData Mesh = MakeRampMesh(GetShape(), Stub);
-	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
-		TArray<FLinearColor>(), TArray<FProcMeshTangent>(), /*bCreateCollision*/ false);
-	SetPlacementMaterialState(GetHologramMaterialState());
-}
-
-bool ASurfRampHologram::IsRollModifierDown() const
+bool ASurfRampHologram::IsModifierDown() const
 {
 	if (const APawn* Pawn = GetConstructionInstigator())
 	{
@@ -197,31 +148,83 @@ bool ASurfRampHologram::IsRollModifierDown() const
 	return false;
 }
 
-bool ASurfRampHologram::IsChanged() const
+FVector ASurfRampHologram::AimHeight(const FVector& Base, float MinZ, const FVector& ViewLoc, const FVector& ViewDir) const
 {
-	return mStep != EStep::Start || mChain.IsSet();
+	// Vertical plane through Base facing the camera: looking up/down moves the point up/down.
+	const FVector P = AimOnPlane(ViewLoc, ViewDir, Base, Flat(ViewDir), MaxReach);
+	return FVector(Base.X, Base.Y, FMath::Max<double>(P.Z, MinZ));
 }
 
-bool ASurfRampHologram::HandleReset()
+void ASurfRampHologram::RebuildSegment(const FVector& P1)
 {
-	// Any reset ends a chain and forgets the "just built" end so a respawned hologram starts fresh.
-	GLastBuiltEnd.Reset();
-	mPendingChain.Reset();
-	if (mStep == EStep::End && !mChain.IsSet() && mWallNormal.IsZero())
+	if (mChain.IsSet())
 	{
-		mStep = EStep::Height; // fresh ground ramp: back to adjusting the start height
-		return true;
+		mSeg = ChainSegment(mChain.GetValue(), P1, 0.0f); // leaves in the direction the previous one ended
 	}
-	mChain.Reset();
-	mStep = EStep::Start;
-	mHasStart = false;
-	mScrollOffset = 0.0f;
-	mEndRoll = 0.0f;
-	UpdatePreview(false);
-	return true;
+	else
+	{
+		// A fresh ramp leaves its start in the chosen start direction and curves to the end.
+		const FVector T0 = StartDir();
+		mSeg = FSegment();
+		mSeg.P0 = mStart;
+		mSeg.T0 = T0;
+		mSeg.P1 = P1;
+		mSeg.T1 = ArcEndTangent(mStart, T0, P1);
+		if (!mWallNormal.IsZero())
+		{
+			const FWallStart W = MakeWallStart(mWallNormal, T0);
+			mSeg.StartUp = W.StartUp;
+			mMirrored = W.bMirrored; // a one-sided wall ramp's flat back goes on the wall
+		}
+		else
+		{
+			mSeg.StartUp = MakeFreshStartUp(T0, mStartView);
+		}
+	}
+	// The wheel turns the direction the ramp is heading at its end (about the vertical).
+	mSeg.T1 = mSeg.T1.RotateAngleAxis(mEndYaw, FVector::UpVector);
+	mError = ValidateSegment(mSeg);
+}
+
+void ASurfRampHologram::UpdatePreview(bool bShowSegment)
+{
+	if (mPreview == nullptr) { return; }
+	mPreview->ClearAllMeshSections();
+	if (!bShowSegment) { return; }
+	// Preview is pinned in world space at P0 (absolute transform), independent of the actor.
+	mPreview->SetWorldLocationAndRotation(mSeg.P0, FRotator::ZeroRotator);
+	FSegment Local = mSeg;
+	Local.P0 -= mSeg.P0;
+	Local.P1 -= mSeg.P0;
+	const FMeshData Mesh = MakeRampMesh(GetShape(), Local);
+	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
+		TArray<FLinearColor>(), TArray<FProcMeshTangent>(), /*bCreateCollision*/ false);
+	SetPlacementMaterialState(GetHologramMaterialState());
+}
+
+void ASurfRampHologram::ShowMarker(const FVector& At, const FVector& Dir, const FVector& Up)
+{
+	if (mPreview == nullptr) { return; }
+	// A 2 m stub of the actual ramp shape at At (preview pinned in world space there).
+	FSegment Stub;
+	Stub.T0 = Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	Stub.P1 = Stub.T0 * 200.0f;
+	Stub.T1 = Stub.T0;
+	Stub.StartUp = Up;
+	mPreview->SetWorldLocationAndRotation(At, FRotator::ZeroRotator);
+	mPreview->ClearAllMeshSections();
+	const FMeshData Mesh = MakeRampMesh(GetShape(), Stub);
+	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
+		TArray<FLinearColor>(), TArray<FProcMeshTangent>(), /*bCreateCollision*/ false);
+	SetPlacementMaterialState(GetHologramMaterialState());
 }
 
 void ASurfRampHologram::SetHologramLocationAndRotation(const FHitResult& HitResult)
+{
+	UpdateFromAim(HitResult);
+}
+
+void ASurfRampHologram::UpdateFromAim(const FHitResult& HitResult)
 {
 	if (mPendingChain.IsSet())
 	{
@@ -230,7 +233,8 @@ void ASurfRampHologram::SetHologramLocationAndRotation(const FHitResult& HitResu
 	}
 
 	FVector ViewLoc, ViewDir;
-	if (!GetView(HitResult, ViewLoc, ViewDir)) { return; }
+	if (!GetView(ViewLoc, ViewDir)) { return; }
+	const FVector ViewFlat = Flat(ViewDir);
 
 	switch (mStep)
 	{
@@ -238,8 +242,9 @@ void ASurfRampHologram::SetHologramLocationAndRotation(const FHitResult& HitResu
 	{
 		mSnapCandidate.Reset();
 		mWallNormal = FVector::ZeroVector;
-		mHasStart = false;
-		FVector Loc = HitResult.ImpactPoint;
+		mAimInvalid = !HitResult.bBlockingHit;
+		if (mAimInvalid) { UpdatePreview(false); break; }
+
 		if (const ASurfRampBuildable* Ramp = Cast<ASurfRampBuildable>(HitResult.GetActor()))
 		{
 			const FSegmentEnd EndB = Ramp->GetOpenEnd(true);
@@ -252,61 +257,58 @@ void ASurfRampHologram::SetHologramLocationAndRotation(const FHitResult& HitResu
 				mSnapCandidate = bUseEnd ? EndB : EndA;
 				// Extending from the START runs the other way, so a one-sided face must flip to stay put.
 				mSnapMirrored = Ramp->IsMirrored() != !bUseEnd;
-				Loc = mSnapCandidate->Location;
-				mHasStart = true;
+				SetActorLocationAndRotation(mSnapCandidate->Location, FRotator::ZeroRotator);
+				ShowMarker(mSnapCandidate->Location, mSnapCandidate->Tangent, mSnapCandidate->UpNoRoll);
+				break;
 			}
 		}
-		if (!mSnapCandidate.IsSet() && HitResult.bBlockingHit)
+		mStart = HitResult.ImpactPoint;
+		mStartView = ViewFlat;
+		mStartMinZ = HitResult.ImpactNormal.Z > 0.3f ? HitResult.ImpactPoint.Z : NoFloor;
+		if (FMath::Abs(HitResult.ImpactNormal.Z) <= 0.3f)
 		{
-			mStart = HitResult.ImpactPoint;
-			if (FMath::Abs(HitResult.ImpactNormal.Z) <= 0.3f)
-			{
-				mWallNormal = HitResult.ImpactNormal.GetSafeNormal();
-				mStart += mWallNormal * 1.0f; // 1 cm off the wall
-			}
-			Loc = mStart;
-			mHasStart = true;
+			mWallNormal = HitResult.ImpactNormal.GetSafeNormal();
+			mStart += mWallNormal * 1.0f; // 1 cm off the wall
 		}
-		if (!mHasStart)
+		SetActorLocationAndRotation(mStart, FRotator::ZeroRotator);
+		[[fallthrough]];
+	}
+	case EStep::StartHeight:
+	{
+		if (mStep == EStep::StartHeight)
 		{
-			UpdatePreview(false); // nothing to start from (e.g. aiming at the sky): keep the last location
-			break;
+			mStart = AimHeight(mStart, mStartMinZ, ViewLoc, ViewDir);
+			SetActorLocationAndRotation(mStart, FRotator::ZeroRotator);
 		}
-		SetActorLocationAndRotation(Loc, FRotator::ZeroRotator);
-		// Show a short stub of the ramp where it will start (continuing an end: along that end).
-		FVector ViewFlat(ViewDir.X, ViewDir.Y, 0.0f);
-		ViewFlat = ViewFlat.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-		if (mSnapCandidate.IsSet())
+		// The marker points the way the ramp will leave its start (wheel turns it).
+		const FVector Dir = StartDir();
+		if (!mWallNormal.IsZero())
 		{
-			ShowMarker(Loc, mSnapCandidate->Tangent, mSnapCandidate->UpNoRoll);
-		}
-		else if (!mWallNormal.IsZero())
-		{
-			FVector Along = FVector::CrossProduct(mWallNormal, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, ViewFlat);
-			if ((Along | ViewFlat) < 0.0) { Along = -Along; }
-			const FWallStart W = MakeWallStart(mWallNormal, Along);
+			const FWallStart W = MakeWallStart(mWallNormal, Dir);
 			mMirrored = W.bMirrored;
-			ShowMarker(Loc, Along, W.StartUp);
+			ShowMarker(mStart, Dir, W.StartUp);
 		}
 		else
 		{
-			ShowMarker(Loc, ViewFlat, MakeFreshStartUp(ViewFlat, ViewFlat));
+			ShowMarker(mStart, Dir, MakeFreshStartUp(Dir, mStartView));
 		}
 		break;
 	}
-	case EStep::Height:
+	case EStep::EndPos:
 	{
-		FVector Facing(ViewDir.X, ViewDir.Y, 0.0f);
-		Facing = Facing.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-		const FVector P = AimOnPlane(ViewLoc, ViewDir, mStart, Facing, MaxReach);
-		mStart.Z = FMath::Max<double>(P.Z, mGroundZ);
-		SetActorLocationAndRotation(mStart, FRotator::ZeroRotator);
-		ShowMarker(mStart, Facing, MakeFreshStartUp(Facing, Facing));
+		// Click a surface to set where the end is; keep the last preview while aiming at nothing.
+		mAimInvalid = !HitResult.bBlockingHit;
+		if (mAimInvalid) { break; }
+		mEndBase = HitResult.ImpactPoint;
+		mEndMinZ = HitResult.ImpactNormal.Z > 0.3f ? HitResult.ImpactPoint.Z : NoFloor;
+		RebuildSegment(mEndBase);
+		SetActorLocationAndRotation(mSeg.P0, FRotator::ZeroRotator);
+		UpdatePreview(true);
 		break;
 	}
-	case EStep::End:
+	case EStep::EndHeight:
 	{
-		UpdateEnd(ViewLoc, ViewDir);
+		RebuildSegment(AimHeight(mEndBase, mEndMinZ, ViewLoc, ViewDir));
 		SetActorLocationAndRotation(mSeg.P0, FRotator::ZeroRotator);
 		UpdatePreview(true);
 		break;
@@ -325,17 +327,20 @@ bool ASurfRampHologram::DoMultiStepPlacement(bool bIsInputFromARelease)
 			ChainFrom(mSnapCandidate.GetValue(), mSnapMirrored);
 			return false;
 		}
-		if (!mHasStart) { return false; }
-		mGroundZ = mStart.Z;
+		if (mAimInvalid) { return false; }
 		mChain.Reset();
-		mScrollOffset = 0.0f;
-		mEndRoll = 0.0f;
-		mStep = mWallNormal.IsZero() ? EStep::Height : EStep::End; // a wall start's height is where you clicked
+		mEndYaw = 0.0f;
+		mStep = EStep::StartHeight;
 		return false;
-	case EStep::Height:
-		mStep = EStep::End;
+	case EStep::StartHeight:
+		mAimInvalid = true;
+		mStep = EStep::EndPos;
 		return false;
-	case EStep::End:
+	case EStep::EndPos:
+		if (mAimInvalid) { return false; }
+		mStep = EStep::EndHeight;
+		return false;
+	case EStep::EndHeight:
 		if (mError != ESegmentError::None) { return false; }
 		{
 			const FSegmentEnd Built = GetSegmentEnd(mSeg);
@@ -352,41 +357,74 @@ bool ASurfRampHologram::DoMultiStepPlacement(bool bIsInputFromARelease)
 
 void ASurfRampHologram::Scroll(int32 Delta)
 {
-	// The build gun has a single wheel input. End step: wheel nudges the end point, Ctrl+wheel banks
-	// it. Before that: wheel flips a one-sided ramp's face.
-	if (mStep == EStep::End)
+	// The build gun has a single wheel input. It turns the ramp's direction like rotating a normal
+	// building: before drawing, the start direction (wall starts: which way along the wall); while
+	// drawing, the direction at the end. Ctrl+wheel before drawing flips a one-sided ramp's face.
+	if (Delta == 0) { return; }
+	if (mStep == EStep::EndPos || mStep == EStep::EndHeight)
 	{
-		if (IsRollModifierDown()) { mEndRoll += Delta * RollStep; }
-		else { mScrollOffset += Delta * ScrollStep; }
+		mEndYaw += Delta * YawStep;
 		return;
 	}
-	if (Delta != 0 && GetShape().bOneSided && mWallNormal.IsZero())
+	if (IsModifierDown())
 	{
-		mMirrored = !mMirrored;
+		if (GetShape().bOneSided && mWallNormal.IsZero()) { mMirrored = !mMirrored; }
 		return;
 	}
-	Super::Scroll(Delta);
+	if (!mWallNormal.IsZero())
+	{
+		mWallReverse = !mWallReverse;
+	}
+	else
+	{
+		mStartYaw += Delta * YawStep;
+	}
 }
 
 void ASurfRampHologram::ScrollRotate(int32 Delta, int32 Step)
 {
-	if (mStep == EStep::End)
+	Scroll(Delta); // whichever of the two FG routes the wheel to, behave the same
+}
+
+bool ASurfRampHologram::IsChanged() const
+{
+	return mStep != EStep::Start;
+}
+
+bool ASurfRampHologram::HandleReset()
+{
+	// Any reset ends an automatic chain and forgets the "just built" end.
+	GLastBuiltEnd.Reset();
+	mPendingChain.Reset();
+	switch (mStep)
 	{
-		mEndRoll += Delta * RollStep;
-		return;
+	case EStep::EndHeight:
+		mStep = EStep::EndPos;
+		return true;
+	case EStep::EndPos:
+		if (mChain.IsSet())
+		{
+			mChain.Reset(); // stop chaining: back to picking a fresh start
+			mStep = EStep::Start;
+		}
+		else
+		{
+			mStep = EStep::StartHeight;
+		}
+		UpdatePreview(false);
+		return true;
+	case EStep::StartHeight:
+		mStep = EStep::Start;
+		return true;
+	case EStep::Start:
+		return false;
 	}
-	// Before drawing: flip which side a one-sided ramp's face is on.
-	if (Delta != 0 && GetShape().bOneSided)
-	{
-		mMirrored = !mMirrored;
-		return;
-	}
-	Super::ScrollRotate(Delta, Step);
+	return false;
 }
 
 int32 ASurfRampHologram::GetBaseCostMultiplier() const
 {
-	if (mStep != EStep::End) { return 1; }
+	if (mStep != EStep::EndPos && mStep != EStep::EndHeight) { return 1; }
 	return CostUnits(SegmentLength(mSeg), GetShape().Height); // same formula as the dismantle refund
 }
 
@@ -397,8 +435,8 @@ void ASurfRampHologram::SerializeConstructMessage(FArchive& Ar, FNetConstruction
 	if (Ar.IsLoading())
 	{
 		// Server side: the segment arrives from the client; re-validate it before constructing.
-		mStep = EStep::End;
-		mHasStart = true;
+		mStep = EStep::EndHeight;
+		mAimInvalid = false;
 		mError = ValidateSegment(mSeg);
 	}
 }
@@ -406,11 +444,11 @@ void ASurfRampHologram::SerializeConstructMessage(FArchive& Ar, FNetConstruction
 void ASurfRampHologram::CheckValidPlacement()
 {
 	Super::CheckValidPlacement();
-	if (mStep == EStep::Start && !mHasStart)
+	if ((mStep == EStep::Start || mStep == EStep::EndPos) && mAimInvalid)
 	{
 		AddConstructDisqualifier(UFGCDInvalidAimLocation::StaticClass());
 	}
-	else if (mStep == EStep::End && mError != ESegmentError::None)
+	else if (mStep == EStep::EndHeight && mError != ESegmentError::None)
 	{
 		AddConstructDisqualifier(UFGCDInvalidPlacement::StaticClass());
 	}
