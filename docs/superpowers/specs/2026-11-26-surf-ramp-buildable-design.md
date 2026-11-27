@@ -333,3 +333,15 @@ placeholder.
    icon. They're textures, so they need to be imported into the mod's Content folder. That's the
    only editor asset work left; `SurfRampContent` loads them by path instead of the catwalk
    placeholder.
+4. **Build effect (user, 2026-11-27).** When a vanilla building is constructed, a blue hologram
+   turns into the real material with a sweep that rises vertically. FG drives this from
+   `AFGBuildable::PlayBuildEffects`, which uses an `AFGBuildEffectActor` and
+   material-swap data (the `_BF` material twins, e.g. `MI_Ramp_Concrete_BF`). It almost certainly
+   only handles FG's static and instanced meshes, so our procedural ramp mesh currently just
+   appears. Options, to investigate:
+   - (a) find how the build-effect actor gathers meshes, and register or expose ours;
+   - (b) run our own version: put `MI_Ramp_Concrete_BF` on the ramp mesh while it's being built,
+     animate its reveal parameter (the name needs finding, e.g. from the material's parameter
+     list), then switch to the normal material.
+5. **End caps aren't tile-aligned yet** (they use plain cm / 400 UVs). Fix in the same pass if the
+   mismatch is visible.
