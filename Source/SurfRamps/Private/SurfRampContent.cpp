@@ -20,7 +20,7 @@ namespace
 {
 	const TCHAR* const ConcretePath  = TEXT("/Game/FactoryGame/Resource/Parts/Cement/Desc_Cement.Desc_Cement_C");
 	const TCHAR* const BuildGunPath  = TEXT("/Game/FactoryGame/Equipment/BuildGun/BP_BuildGun.BP_BuildGun_C");
-	const TCHAR* const CategoryPath  = TEXT("/Game/FactoryGame/Interface/UI/InGame/BuildMenu/BuildCategories/BC_Organization.BC_Organization_C");
+	const TCHAR* const CategoryPath  = TEXT("/Game/FactoryGame/Interface/UI/InGame/BuildMenu/BuildCategories/BC_Foundations.BC_Foundations_C");
 	const TCHAR* const SmallIconPath = TEXT("/Game/FactoryGame/Buildable/Building/Catwalk/UI/IconDesc_CatwalkRamp_256.IconDesc_CatwalkRamp_256");
 	const TCHAR* const BigIconPath   = TEXT("/Game/FactoryGame/Buildable/Building/Catwalk/UI/IconDesc_CatwalkRamp_512.IconDesc_CatwalkRamp_512");
 

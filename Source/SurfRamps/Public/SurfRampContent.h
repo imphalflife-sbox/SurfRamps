@@ -20,7 +20,7 @@ class UMaterialInterface;
  * phase via SurfRampContent::InitContentDefaults(), before SML registers the schematic.
  */
 
-/** Our own build-menu sections (under Organization): one for one-sided, one for two-sided ramps. */
+/** Our own build-menu sections (in the Foundations tab): one-sided ramps, two-sided ramps, boosters. */
 UCLASS(Abstract)
 class SURFRAMPS_API USurfRampSubCategory : public UFGBuildSubCategory
 {
