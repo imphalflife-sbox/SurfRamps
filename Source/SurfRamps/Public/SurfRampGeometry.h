@@ -181,6 +181,15 @@ namespace SurfRampGeometry
 		FVector2D CapUVMax { 1050.0f / 2048.0f, 990.0f / 1024.0f };
 	};
 
+	// FG's ramp trim sheets come in two layouts:
+	// - Concrete / Asphalt / Polished concrete (2048x1024): FTrimLayout's defaults above.
+	// - FICSIT (512x1024) and Grip metal (1024x2048): portrait sheets whose top-left block is the ramp
+	//   surface (mirrored at x=0), with a dark frame to its right (thin) and below it (the end trim).
+	//   The rest of those sheets are striped side panels, so faces must stay inside that block.
+	FTrimLayout ConcreteRampLayout();
+	FTrimLayout FicsitRampLayout();
+	FTrimLayout GripMetalRampLayout();
+
 	float TrimCoord(const FTrimAxis& Axis, float D, float Width);
 	// Every distance where TrimCoord has a kink (plus 0, W and W/2), strictly increasing.
 	TArray<float> TrimBreakpoints(const FTrimAxis& Axis, float Width);

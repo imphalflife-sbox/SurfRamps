@@ -1,4 +1,5 @@
 #include "SurfRampBuildable.h"
+#include "SurfRamps.h"
 #include "SurfRampHologram.h"
 #include "SurfRampContent.h"
 #include "FGSwatchGroup.h"
@@ -27,7 +28,7 @@ ASurfRampBuildable::ASurfRampBuildable(const FObjectInitializer& ObjectInitializ
 	// Paintable with the standard swatches, like other FG structures.
 	mAllowColoring = true;
 	mAllowPatterning = false;
-	mSwatchGroup = UFGSwatchGroup_ConcreteFoundation::StaticClass(); // defaults like concrete foundations
+	mSwatchGroup = UFGSwatchGroup_FicsitFoundation::StaticClass(); // defaults like FICSIT foundations (the default material set)
 }
 
 void ASurfRampBuildable::SetupRampMeshComponent(UProceduralMeshComponent* Mesh, bool bCollision)
@@ -63,12 +64,67 @@ void ASurfRampBuildable::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(ASurfRampBuildable, mRoll0);
 	DOREPLIFETIME(ASurfRampBuildable, mRoll1);
 	DOREPLIFETIME(ASurfRampBuildable, mMirrored);
+	DOREPLIFETIME(ASurfRampBuildable, mMaterialSet);
 }
 
 void ASurfRampBuildable::BeginPlay()
 {
 	Super::BeginPlay();
 	RebuildMesh();
+	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp %s BeginPlay (material set %s)"), *GetName(), *GetNameSafe(mCustomizationData.MaterialDesc));
+}
+
+void ASurfRampBuildable::EndPlay(const EEndPlayReason::Type Reason)
+{
+	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp %s EndPlay (reason %d)"), *GetName(), int32(Reason));
+	Super::EndPlay(Reason);
+}
+
+void ASurfRampBuildable::PlayBuildEffect()
+{
+	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp %s PlayBuildEffect"), *GetName());
+	Super::PlayBuildEffect();
+}
+
+void ASurfRampBuildable::OnBuildEffectFinished()
+{
+	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp %s build effect finished"), *GetName());
+	Super::OnBuildEffectFinished();
+}
+
+void ASurfRampBuildable::OnRep_MaterialSet()
+{
+	ApplyCustomizationData_Native(mCustomizationData);
+}
+
+void ASurfRampBuildable::SetMaterialSet(TSubclassOf<UFGFactoryCustomizationDescriptor_Material> Desc)
+{
+	mMaterialSet = Desc;
+	mCustomizationData.MaterialDesc = Desc; // what FG saves/samples, though FG may overwrite it (hover restore)
+	ApplyCustomizationData_Native(mCustomizationData);
+	ForceNetUpdate();
+}
+
+void ASurfRampBuildable::ShowPaintPreview(TSubclassOf<UFGFactoryCustomizationDescriptor_Material> Desc)
+{
+	if (mRampMesh == nullptr) { return; }
+	static int32 Logged = 0;
+	if (Logged < 4)
+	{
+		++Logged;
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Paint preview on %s (%s): visible %d, hidden in game %d, main pass %d, material %s, actor hidden %d"),
+			*GetName(), *GetNameSafe(Desc), mRampMesh->IsVisible() ? 1 : 0, mRampMesh->bHiddenInGame ? 1 : 0,
+			mRampMesh->bRenderInMainPass ? 1 : 0, *GetNameSafe(mRampMesh->GetMaterial(0)), IsHidden() ? 1 : 0);
+	}
+	if (Desc == nullptr || SurfRampContent::IsInvisibleMaterialDesc(Desc)) { return; }
+	mPaintPreviewDesc = Desc;
+	SetActorHiddenInGame(false);
+	mRampMesh->SetHiddenInGame(false);
+	mRampMesh->SetVisibility(true);
+	mRampMesh->SetRenderInMainPass(true);
+	if (mVisualMaterialDesc != Desc) { RebuildVisual(Desc); }
+	mRampMesh->SetMaterial(0, SurfRampContent::GetRampMaterial(Desc));
+	ApplyRealPrimitiveData();
 }
 
 void ASurfRampBuildable::OnRep_Segment()
@@ -138,9 +194,55 @@ void ASurfRampBuildable::ApplyCustomizationData_Native(const FFactoryCustomizati
 {
 	Super::ApplyCustomizationData_Native(CustomizationData);
 	if (mRampMesh == nullptr) { return; }
-	for (int32 i = 0; i < CustomizationData.Data.Num(); ++i)
+	// The chosen material set: texture only, the shape never changes. The paint gun's hover hides the target
+	// ("invisible" set) to show its own preview copy of the static meshes; ramps preview themselves instead.
+	// A painted set (mMaterialSet) wins over the data, which the hover overwrites and restores.
+	TSubclassOf<UFGFactoryCustomizationDescriptor_Material> Shown = CustomizationData.MaterialDesc;
+	const bool bHoverPreview = SurfRampContent::IsInvisibleMaterialDesc(Shown);
+	if (bHoverPreview)
 	{
-		mRampMesh->SetCustomPrimitiveDataFloat(i, CustomizationData.Data[i]);
+		Shown = mPaintPreviewDesc ? mPaintPreviewDesc : mVisualMaterialDesc;
+	}
+	else if (mMaterialSet)
+	{
+		Shown = mMaterialSet;
+	}
+	else if (!mHasRenderedMaterial || mRenderedMaterialDesc != Shown)
+	{
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp %s material set: %s -> %s"), *GetName(),
+			mHasRenderedMaterial ? *GetNameSafe(mRenderedMaterialDesc) : TEXT("(none)"), *GetNameSafe(Shown));
+		mHasRenderedMaterial = true;
+		mRenderedMaterialDesc = Shown;
+	}
+	if (mVisualMaterialDesc != Shown) { RebuildVisual(Shown); }
+	mRampMesh->SetMaterial(0, SurfRampContent::GetRampMaterial(Shown));
+	// The hover's "invisible" data also hides the mesh through its primitive data (FG's materials read it):
+	// keep the ramp's real colours while previewing.
+	if (bHoverPreview)
+	{
+		static int32 Logged = 0;
+		if (Logged < 2)
+		{
+			++Logged;
+			FString Hover, Real;
+			for (float F : CustomizationData.Data) { Hover += FString::Printf(TEXT("%.2f "), F); }
+			for (float F : mRealPrimitiveData) { Real += FString::Printf(TEXT("%.2f "), F); }
+			UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Hover data on %s: [%s] vs real [%s]"), *GetName(), *Hover, *Real);
+		}
+	}
+	else
+	{
+		mRealPrimitiveData = CustomizationData.Data;
+	}
+	ApplyRealPrimitiveData();
+}
+
+void ASurfRampBuildable::ApplyRealPrimitiveData()
+{
+	if (mRampMesh == nullptr) { return; }
+	for (int32 i = 0; i < mRealPrimitiveData.Num(); ++i)
+	{
+		mRampMesh->SetCustomPrimitiveDataFloat(i, mRealPrimitiveData[i]);
 	}
 }
 
@@ -167,18 +269,26 @@ void ASurfRampBuildable::RebuildMesh()
 	if (mRampMesh == nullptr) { return; }
 	// Section 0: what you see (trim-sheet mapped, finer quads), no collision.
 	// Section 1: what you surf on (the smooth welded sweep), collision only, hidden.
-	const FMeshData Visual = MakeRampVisualMesh(GetShape(), GetLocalSegment());
 	const FMeshData Collision = BuildMeshFromState(GetLocalSegment(), GetShape());
 	const TArray<FLinearColor> NoColors;
 	mRampMesh->ClearAllMeshSections();
-	mRampMesh->CreateMeshSection_LinearColor(0, Visual.Vertices, Visual.Triangles, Visual.Normals, Visual.UVs,
-		NoColors, ToProcTangents(Visual), /*bCreateCollision*/ false);
 	mRampMesh->CreateMeshSection_LinearColor(1, Collision.Vertices, Collision.Triangles, Collision.Normals, Collision.UVs,
 		NoColors, ToProcTangents(Collision), /*bCreateCollision*/ true);
 	mRampMesh->SetMeshSectionVisible(1, false);
-	mRampMesh->SetMaterial(0, SurfRampContent::GetRampMaterial());
+	RebuildVisual(mCustomizationData.MaterialDesc);
 	// Re-apply paint (custom primitive data lives on the component, but keep it in sync after a rebuild).
 	ApplyCustomizationData_Native(mCustomizationData);
+}
+
+void ASurfRampBuildable::RebuildVisual(TSubclassOf<UFGFactoryCustomizationDescriptor_Material> MaterialDesc)
+{
+	if (mRampMesh == nullptr) { return; }
+	// Section 0: what you see (trim-sheet mapped for this material set, finer quads), no collision.
+	const FMeshData Visual = MakeRampVisualMesh(GetShape(), GetLocalSegment(), SurfRampContent::GetRampLayout(MaterialDesc));
+	mRampMesh->CreateMeshSection_LinearColor(0, Visual.Vertices, Visual.Triangles, Visual.Normals, Visual.UVs,
+		TArray<FLinearColor>(), ToProcTangents(Visual), /*bCreateCollision*/ false);
+	mVisualMaterialDesc = MaterialDesc;
+	mRampMesh->SetMaterial(0, SurfRampContent::GetRampMaterial(MaterialDesc));
 }
 
 // --- Variants ------------------------------------------------------------------------------------

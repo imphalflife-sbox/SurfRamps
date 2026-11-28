@@ -1,4 +1,5 @@
 #include "SurfRampHologram.h"
+#include "SurfRamps.h"
 #include "SurfRampBuildable.h"
 #include "ProceduralMeshComponent.h"
 #include "FGConstructDisqualifier.h"
@@ -59,6 +60,8 @@ ASurfRampHologram::ASurfRampHologram()
 void ASurfRampHologram::BeginPlay()
 {
 	Super::BeginPlay();
+	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Hologram %s BeginPlay (material set %s, recipe %s)"), *GetName(),
+		*GetNameSafe(mCustomizationData.MaterialDesc), *GetNameSafe(GetRecipe()));
 	if (GLastBuiltEnd.IsSet() && FPlatformTime::Seconds() - GLastBuiltTime < ChainRespawnWindow)
 	{
 		ChainFrom(GLastBuiltEnd.GetValue(), GLastBuiltMirrored);
@@ -602,7 +605,7 @@ void ASurfRampHologram::CheckValidPlacement()
 			: mError == ESegmentError::TooLong ? TEXT("segment too long (> 60 m)")
 			: mError == ESegmentError::PastVertical ? TEXT("curves past vertical -- chain a second segment")
 			: TEXT("end is behind the start");
-		UE_LOG(LogTemp, Log, TEXT("[Surf] Placement: %s (chord %.0f cm)"), Text, (mSeg.P1 - mSeg.P0).Size());
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Placement: %s (chord %.0f cm)"), Text, (mSeg.P1 - mSeg.P0).Size());
 	}
 }
 
@@ -623,4 +626,15 @@ void ASurfRampHologram::SetPlacementMaterialState(EHologramMaterialState Materia
 		? static_cast<UMaterialInterface*>(mInvalidPlacementMaterial.Get())
 		: static_cast<UMaterialInterface*>(mValidPlacementMaterial.Get());
 	mPreview->SetMaterial(0, Mat ? Mat : UMaterial::GetDefaultMaterial(MD_Surface));
+	// FG colours holograms in post-process from the custom-depth stencil (valid / invalid / ...); our
+	// procedural preview isn't one of the meshes FG set up, so give it the stencil itself.
+	mPreview->SetRenderCustomDepth(true);
+	mPreview->SetCustomDepthStencilValue(GetStencilForHologramMaterialState(MaterialState));
+	static bool bLogged = false;
+	if (!bLogged)
+	{
+		bLogged = true;
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Hologram materials: valid %s, invalid %s, stencil %d"), *GetNameSafe(mValidPlacementMaterial),
+			*GetNameSafe(mInvalidPlacementMaterial), int32(GetStencilForHologramMaterialState(MaterialState)));
+	}
 }

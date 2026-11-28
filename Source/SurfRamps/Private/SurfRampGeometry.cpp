@@ -476,6 +476,32 @@ namespace SurfRampGeometry
 // --- Visible-mesh texturing -------------------------------------------------------------------
 namespace SurfRampGeometry
 {
+	FTrimLayout ConcreteRampLayout() { return FTrimLayout(); }
+
+	FTrimLayout FicsitRampLayout()
+	{
+		// TX_Ficsit_Ramp_01_BC, 512x1024; surface block x 0..230, y 0..328 (half width ~ 400 cm -> ~1.74 cm/px).
+		constexpr float W = 512.0f, H = 1024.0f, CmPerPx = 1.74f;
+		FTrimLayout L;
+		L.Across = { 236.0f / W, 228.0f / W, 2.0f / W, 8.0f * CmPerPx, 226.0f * CmPerPx };
+		L.Along  = { 396.0f / H, 328.0f / H, 4.0f / H, 68.0f * CmPerPx, 324.0f * CmPerPx };
+		L.CapUVMin = { 84.0f / W, 112.0f / H };
+		L.CapUVMax = { 224.0f / W, 214.0f / H };
+		return L;
+	}
+
+	FTrimLayout GripMetalRampLayout()
+	{
+		// TX_GripMetal_Ramp_01_BC, 1024x2048; surface block x 0..585, y 0..655 (half width ~ 400 cm -> ~0.69 cm/px).
+		constexpr float W = 1024.0f, H = 2048.0f, CmPerPx = 0.69f;
+		FTrimLayout L;
+		L.Across = { 595.0f / W, 582.0f / W, 3.0f / W, 13.0f * CmPerPx, 579.0f * CmPerPx };
+		L.Along  = { 770.0f / H, 655.0f / H, 6.0f / H, 115.0f * CmPerPx, 649.0f * CmPerPx };
+		L.CapUVMin = { 40.0f / W, 40.0f / H };
+		L.CapUVMax = { 540.0f / W, 600.0f / H };
+		return L;
+	}
+
 	float TrimCoord(const FTrimAxis& Axis, float D, float Width)
 	{
 		const float Half = FMath::Max(Width, 0.0f) * 0.5f;

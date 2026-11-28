@@ -12,14 +12,13 @@
 
 #define LOCTEXT_NAMESPACE "SurfRamps"
 
-DEFINE_LOG_CATEGORY_STATIC(LogSurfRamps, Log, All);
+#include "SurfRamps.h"
 
 namespace
 {
 	const TCHAR* const ConcretePath  = TEXT("/Game/FactoryGame/Resource/Parts/Cement/Desc_Cement.Desc_Cement_C");
 	const TCHAR* const BuildGunPath  = TEXT("/Game/FactoryGame/Equipment/BuildGun/BP_BuildGun.BP_BuildGun_C");
 	const TCHAR* const CategoryPath  = TEXT("/Game/FactoryGame/Interface/UI/InGame/BuildMenu/BuildCategories/BC_Organization.BC_Organization_C");
-	const TCHAR* const ConcreteSwatchPath = TEXT("/Game/FactoryGame/Buildable/-Shared/Customization/Swatches/SwatchDesc_Concrete.SwatchDesc_Concrete_C");
 	const TCHAR* const SmallIconPath = TEXT("/Game/FactoryGame/Buildable/Building/Catwalk/UI/IconDesc_CatwalkRamp_256.IconDesc_CatwalkRamp_256");
 	const TCHAR* const BigIconPath   = TEXT("/Game/FactoryGame/Buildable/Building/Catwalk/UI/IconDesc_CatwalkRamp_512.IconDesc_CatwalkRamp_512");
 
@@ -129,10 +128,8 @@ bool SurfRampContent::InitContentDefaults()
 	UTexture2D* SmallIcon = LoadOrWarn<UTexture2D>(SmallIconPath, bOk);
 	UTexture2D* BigIcon = LoadOrWarn<UTexture2D>(BigIconPath, bOk);
 	const FSoftClassPath BuildGun(BuildGunPath);
-	const TSubclassOf<UFGFactoryCustomizationDescriptor_Swatch> ConcreteSwatch =
-		LoadClassOrWarn<UFGFactoryCustomizationDescriptor_Swatch>(ConcreteSwatchPath, bOk);
 	// Same reason: these are only referenced from our native CDOs, so keep them alive explicitly.
-	for (UObject* Obj : TArray<UObject*>{ Concrete.Get(), Category.Get(), SmallIcon, BigIcon, ConcreteSwatch.Get() })
+	for (UObject* Obj : TArray<UObject*>{ Concrete.Get(), Category.Get(), SmallIcon, BigIcon })
 	{
 		if (Obj) { Obj->AddToRoot(); }
 	}
@@ -148,14 +145,11 @@ bool SurfRampContent::InitContentDefaults()
 			: TSubclassOf<UFGCategory>(USC_SurfRamps_TwoSided::StaticClass());
 		V.Descriptor.GetDefaultObject()->Setup(V.Buildable, SmallIcon, BigIcon, Category, Section, Priority);
 		V.Recipe.GetDefaultObject()->Setup(V.Name, V.Descriptor, Concrete, BuildGun);
-		if (ConcreteSwatch)
-		{
-			CastChecked<ASurfRampBuildable>(V.Buildable->GetDefaultObject())->SetDefaultSwatchOverride(ConcreteSwatch);
-		}
 		Recipes.Add(V.Recipe);
 		Priority += 1.0f;
 	}
 	GetMutableDefault<USchematic_SurfRamps>()->Setup(Recipes);
+	RegisterMaterialSets();
 
 	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Content defaults initialised (%d recipes, assets ok=%d)"), Recipes.Num(), bOk ? 1 : 0);
 	bResult = bOk;
@@ -233,23 +227,121 @@ void USurfRampsGameWorldModule::DispatchLifecycleEvent(ELifecyclePhase Phase)
 #undef LOCTEXT_NAMESPACE
 
 
-UMaterialInterface* SurfRampContent::GetRampMaterial()
+namespace
 {
-	static UMaterialInterface* Material = nullptr;
-	static bool bTried = false;
-	if (!bTried)
+	// FG's foundation material sets: the customizer's material descriptor -> that set's ramp material.
+	enum class ERampSheet : uint8 { Concrete, Ficsit, GripMetal }; // which trim-sheet layout the set's texture uses
+	struct FRampMaterialSet { const TCHAR* Desc; const TCHAR* Material; ERampSheet Sheet; };
+	const FRampMaterialSet GRampMaterialSets[] = {
+		{ TEXT("/Game/FactoryGame/Buildable/-Shared/Customization/Materials/MaterialDesc_Foundation_Default.MaterialDesc_Foundation_Default_C"),
+		  TEXT("/Game/FactoryGame/Buildable/Building/Foundation/FicsitSet/MI_Foundation_FicsitSet_Ramp_01.MI_Foundation_FicsitSet_Ramp_01"), ERampSheet::Ficsit },
+		{ TEXT("/Game/FactoryGame/Buildable/-Shared/Customization/Materials/MaterialDesc_Foundation_Concrete.MaterialDesc_Foundation_Concrete_C"),
+		  TEXT("/Game/FactoryGame/Buildable/Building/Foundation/ConcreteSet/MI_Ramp_Concrete.MI_Ramp_Concrete"), ERampSheet::Concrete },
+		{ TEXT("/Game/FactoryGame/Buildable/-Shared/Customization/Materials/MaterialDesc_Foundation_PolishedConcrete.MaterialDesc_Foundation_PolishedConcrete_C"),
+		  TEXT("/Game/FactoryGame/Buildable/Building/Foundation/PolishedConcreteSet/MI_Ramp_PolishedConcrete.MI_Ramp_PolishedConcrete"), ERampSheet::Concrete },
+		{ TEXT("/Game/FactoryGame/Buildable/-Shared/Customization/Materials/MaterialDesc_Foundation_Asphalt.MaterialDesc_Foundation_Asphalt_C"),
+		  TEXT("/Game/FactoryGame/Buildable/Building/Foundation/AsphaltSet/MI_AsphaltRamp.MI_AsphaltRamp"), ERampSheet::Concrete },
+		{ TEXT("/Game/FactoryGame/Buildable/-Shared/Customization/Materials/MaterialDesc_Foundation_GripMetal.MaterialDesc_Foundation_GripMetal_C"),
+		  TEXT("/Game/FactoryGame/Buildable/Building/Foundation/GripMetal/MI_GripMetal_Ramp.MI_GripMetal_Ramp"), ERampSheet::GripMetal },
+	};
+
+	struct FLoadedMaterialSets
 	{
-		bTried = true;
-		Material = LoadObject<UMaterialInterface>(nullptr,
-			TEXT("/Game/FactoryGame/Buildable/Building/Foundation/ConcreteSet/MI_Ramp_Concrete.MI_Ramp_Concrete"));
-		if (Material)
+		TArray<UClass*> Descs;                 // parallel to Materials; null where the desc didn't load
+		TArray<UMaterialInterface*> Materials; // null where the material didn't load
+	};
+
+	// Loaded once, rooted (only referenced from code and our meshes).
+	const FLoadedMaterialSets& LoadedMaterialSets()
+	{
+		static FLoadedMaterialSets Sets;
+		static bool bLoaded = false;
+		if (!bLoaded)
 		{
-			Material->AddToRoot(); // only referenced from code / our meshes: keep it alive
+			bLoaded = true;
+			for (const FRampMaterialSet& S : GRampMaterialSets)
+			{
+				UClass* Desc = LoadClass<UFGFactoryCustomizationDescriptor_Material>(nullptr, S.Desc);
+				UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, S.Material);
+				if (Desc) { Desc->AddToRoot(); }
+				if (Mat) { Mat->AddToRoot(); }
+				UE_CLOG(Desc == nullptr || Mat == nullptr, LogSurfRamps, Warning, TEXT("[Surf] Material set missing: desc %s=%d, material %s=%d"),
+					S.Desc, Desc ? 1 : 0, S.Material, Mat ? 1 : 0);
+				Sets.Descs.Add(Desc);
+				Sets.Materials.Add(Mat);
+			}
 		}
-		else
-		{
-			UE_LOG(LogSurfRamps, Warning, TEXT("[Surf] MI_Ramp_Concrete not found; using the default material."));
-		}
+		return Sets;
 	}
-	return Material ? Material : UMaterial::GetDefaultMaterial(MD_Surface);
+}
+
+UMaterialInterface* SurfRampContent::GetRampMaterial(TSubclassOf<UFGFactoryCustomizationDescriptor_Material> MaterialDesc)
+{
+	const FLoadedMaterialSets& Sets = LoadedMaterialSets();
+	if (MaterialDesc)
+	{
+		const int32 Index = Sets.Descs.IndexOfByKey(MaterialDesc.Get());
+		if (Index != INDEX_NONE && Sets.Materials[Index]) { return Sets.Materials[Index]; }
+	}
+	for (UMaterialInterface* Mat : Sets.Materials) // the first loaded set (FICSIT) is the default
+	{
+		if (Mat) { return Mat; }
+	}
+	return UMaterial::GetDefaultMaterial(MD_Surface);
+}
+
+SurfRampGeometry::FTrimLayout SurfRampContent::GetRampLayout(TSubclassOf<UFGFactoryCustomizationDescriptor_Material> MaterialDesc)
+{
+	const FLoadedMaterialSets& Sets = LoadedMaterialSets();
+	int32 Index = MaterialDesc ? Sets.Descs.IndexOfByKey(MaterialDesc.Get()) : INDEX_NONE;
+	if (Index == INDEX_NONE || Sets.Materials[Index] == nullptr)
+	{
+		Index = Sets.Materials.IndexOfByPredicate([](const UMaterialInterface* M) { return M != nullptr; }); // the default set
+	}
+	if (Index == INDEX_NONE) { return SurfRampGeometry::ConcreteRampLayout(); } // engine default material: any layout
+	switch (GRampMaterialSets[Index].Sheet)
+	{
+	case ERampSheet::Ficsit:    return SurfRampGeometry::FicsitRampLayout();
+	case ERampSheet::GripMetal: return SurfRampGeometry::GripMetalRampLayout();
+	default:                    return SurfRampGeometry::ConcreteRampLayout();
+	}
+}
+
+void SurfRampContent::RegisterMaterialSets()
+{
+	// Make the customizer offer our ramps for every foundation material set. Each maps a ramp to its OWN
+	// recipe, so switching keeps the class (and the segment); the ramp swaps its render material itself.
+	const FLoadedMaterialSets& Sets = LoadedMaterialSets();
+	// Without a "current material" on the recipe the paint gun says "invalid customization target".
+	// Ramps are built in the FICSIT set, like foundations.
+	UClass* DefaultMaterialRecipe = LoadClass<UFGCustomizationRecipe>(nullptr,
+		TEXT("/Game/FactoryGame/Buildable/-Shared/Customization/Materials/Recipe_Material_Foundation_Default.Recipe_Material_Foundation_Default_C"));
+	UE_CLOG(DefaultMaterialRecipe == nullptr, LogSurfRamps, Warning, TEXT("[Surf] Recipe_Material_Foundation_Default missing"));
+	if (DefaultMaterialRecipe)
+	{
+		DefaultMaterialRecipe->AddToRoot();
+		for (const FSurfVariant& V : Variants())
+		{
+			if (V.Recipe) { V.Recipe.GetDefaultObject()->SetMaterialCustomizationRecipe(DefaultMaterialRecipe); }
+		}
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp recipes use material recipe %s"), *DefaultMaterialRecipe->GetName());
+	}
+	for (UClass* Desc : Sets.Descs)
+	{
+		if (Desc == nullptr) { continue; }
+		UFGFactoryCustomizationDescriptor_Material* CDO = Cast<UFGFactoryCustomizationDescriptor_Material>(Desc->GetDefaultObject());
+		if (CDO == nullptr) { continue; }
+		// A non-empty whitelist limits the set to those buildables (and children): add ours. Empty = any.
+		if (CDO->mValidBuildables.Num() > 0)
+		{
+			CDO->mValidBuildables.AddUnique(ASurfRampBuildable::StaticClass());
+		}
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Material set %s valid buildables: %d"), *Desc->GetName(), CDO->mValidBuildables.Num());
+		int32 Added = 0;
+		for (const FSurfVariant& V : Variants())
+		{
+			if (V.Buildable && V.Recipe && CDO->AddType(V.Buildable, V.Recipe)) { ++Added; }
+		}
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Material set %s: %d ramp types added"), *Desc->GetName(), Added);
+	}
 }

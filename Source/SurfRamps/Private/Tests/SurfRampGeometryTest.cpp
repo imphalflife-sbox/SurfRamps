@@ -394,3 +394,31 @@ bool FSurfGeomUprightTest::RunTest(const FString&)
 	TestTrue(TEXT("true vertical loop: ends upside down"), MakeSegmentPath(Loop).Last().Up.Z < 0.0f);
 	return true;
 }
+
+// Each material set's layout keeps every face inside its texture's surface block (+ its border band):
+// FICSIT / grip metal sheets have striped side panels right next to it, so a stray UV shows as stripes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomSheetLayoutsTest, "SurfRamps.Geometry.SheetLayouts", SurfTestFlags)
+bool FSurfGeomSheetLayoutsTest::RunTest(const FString&)
+{
+	struct FCase { const TCHAR* Name; FTrimLayout L; FVector2D Min, Max; };
+	const FCase Cases[] = {
+		{ TEXT("concrete"), ConcreteRampLayout(), { 0.0, 0.0 }, { 1051.0 / 2048.0, 1.0 } }, // caps use a plain patch further right
+		{ TEXT("ficsit"),   FicsitRampLayout(),   { 0.0, 0.0 }, { 237.0 / 512.0, 397.0 / 1024.0 } },
+		{ TEXT("grip"),     GripMetalRampLayout(), { 0.0, 0.0 }, { 596.0 / 1024.0, 771.0 / 2048.0 } },
+	};
+	for (const FCase& C : Cases)
+	{
+		bool bInside = true;
+		for (const float W : { 50.0f, 283.0f, 800.0f, 1700.0f, 6000.0f })
+		{
+			for (float D = 0.0f; D <= W; D += W / 97.0f)
+			{
+				const float U = TrimCoord(C.L.Across, D, W), V = TrimCoord(C.L.Along, D, W);
+				bInside &= U >= C.Min.X && U <= C.Max.X && V >= C.Min.Y && V <= C.Max.Y;
+			}
+		}
+		bInside &= C.L.CapUVMin.X >= C.Min.X && C.L.CapUVMax.X <= C.Max.X && C.L.CapUVMin.Y >= C.Min.Y && C.L.CapUVMax.Y <= C.Max.Y;
+		TestTrue(FString::Printf(TEXT("%s: faces and caps stay in the surface block"), C.Name), bInside);
+	}
+	return true;
+}

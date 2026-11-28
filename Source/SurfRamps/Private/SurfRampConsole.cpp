@@ -1,4 +1,5 @@
 #include "SurfRampConsole.h"
+#include "SurfRamps.h"
 #include "SurfRampGeometry.h"
 #include "SurfRampTestActor.h"
 #include "HAL/IConsoleManager.h"
@@ -208,7 +209,7 @@ namespace
 		const FString Msg = FString::Printf(TEXT("[Surf] Spawned %s: segments=%d tris=%d nowalk=%d capjoins=%d angle=%.0f height=%.0f at (%.0f, %.0f, %.0f)"),
 			*Shape, Pieces.Num(), Tris, bNoWalk ? 1 : 0, bCapJoins ? 1 : 0, Angle, Height, Origin.X, Origin.Y, Origin.Z);
 		Ar.Log(Msg);
-		UE_LOG(LogTemp, Warning, TEXT("%s"), *Msg);
+		UE_LOG(LogSurfRamps, Warning, TEXT("%s"), *Msg);
 	}
 
 	void ClearTestRamps(UWorld* World, FOutputDevice& Ar)

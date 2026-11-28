@@ -23,8 +23,12 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	/** Diagnostics (build effect on a procedural mesh is unverified): log, then FG's effect. */
+	virtual void PlayBuildEffect() override;
 	virtual bool DoesContainLightweightInstances_Native() const override { return false; }
-	/** Painting: apply the swatch data to the generated ramp mesh too (FG only knows its own meshes). */
+	/** Painting + material sets: apply the swatch data to the generated ramp mesh too (FG only knows its
+	 *  own meshes), and render the chosen foundation material set (the shape never changes). */
 	virtual void ApplyCustomizationData_Native(const FFactoryCustomizationData& CustomizationData) override;
 	/** Refund what the segment cost to build (same formula as the hologram's cost multiplier). */
 	virtual int32 GetDismantleRefundReturnsMultiplier() const override;
@@ -36,14 +40,22 @@ public:
 	/** The open end to chain from: bEnd = the drawn end, else the start (extending backwards). */
 	SurfRampGeometry::FSegmentEnd GetOpenEnd(bool bEnd) const;
 
-	/** Default paint (set on the CDOs at content init): the concrete swatch, like FG's concrete foundations. */
-	void SetDefaultSwatchOverride(TSubclassOf<class UFGFactoryCustomizationDescriptor_Swatch> Swatch) { mDefaultSwatchCustomizationOverride = Swatch; }
-
 	bool  IsOneSided() const { return mOneSided; }
 	bool  IsMirrored() const { return mMirrored; }
 	float GetProfileHeight() const { return mProfileHeight; }
 	float GetFaceAngleDeg() const { return mFaceAngleDeg; }
 	SurfRampGeometry::FRampShape GetShape() const;
+
+	/** Paint gun hover: FG hides the target (MaterialDesc_Invisible) and shows a preview copy of its static
+	 *  meshes, which a ramp doesn't have. Instead the ramp renders this material set while it is hidden. */
+	void SetPaintPreviewMaterial(TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> Desc) { mPaintPreviewDesc = Desc; }
+	/** After FG's preview setup (which also hides the target's meshes): render the ramp in that set, visible. */
+	void ShowPaintPreview(TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> Desc);
+
+	/** The material set the player painted (server). Kept apart from the customization data, which the paint
+	 *  gun's hover overwrites and restores; this always wins over that data's MaterialDesc. */
+	void SetMaterialSet(TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> Desc);
+	TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> GetMaterialSet() const { return mMaterialSet; }
 
 	/** Pure: the mesh for a (local-space) segment + shape. What BeginPlay/OnRep render. */
 	static SurfRampGeometry::FMeshData BuildMeshFromState(const SurfRampGeometry::FSegment& LocalSeg, const SurfRampGeometry::FRampShape& Shape);
@@ -57,8 +69,13 @@ public:
 protected:
 	UFUNCTION()
 	void OnRep_Segment();
+	UFUNCTION()
+	void OnRep_MaterialSet();
+	virtual void OnBuildEffectFinished() override;
 
 	void RebuildMesh();
+	/** The visible section for a material set (its texture's trim layout); the shape is the same for all. */
+	void RebuildVisual(TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> MaterialDesc);
 	SurfRampGeometry::FSegment GetLocalSegment() const;
 
 	// Segment, actor-local (actor sits at P0 with identity rotation).
@@ -78,6 +95,17 @@ protected:
 	float mRoll1 = 0.0f;
 	UPROPERTY(SaveGame, ReplicatedUsing = OnRep_Segment)
 	bool mMirrored = false;
+	// Painted foundation material set (null = whatever the customization data says, e.g. from the build menu).
+	UPROPERTY(SaveGame, ReplicatedUsing = OnRep_MaterialSet)
+	TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> mMaterialSet;
+
+	// The material set currently rendered (diagnostics: log only when it changes).
+	TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> mRenderedMaterialDesc;
+	bool mHasRenderedMaterial = false;
+	TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> mVisualMaterialDesc; // the set section 0 was laid out for
+	TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> mPaintPreviewDesc;   // shown instead of "invisible"
+	TArray<float> mRealPrimitiveData; // the last non-hover customization data (colours etc.) on the mesh
+	void ApplyRealPrimitiveData();
 
 	// Variant (set by the subclasses).
 	UPROPERTY(EditDefaultsOnly, Category = "Surf Ramp")

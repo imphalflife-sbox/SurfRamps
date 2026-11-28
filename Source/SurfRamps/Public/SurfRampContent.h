@@ -7,6 +7,8 @@
 #include "Module/GameWorldModule.h"
 #include "Unlocks/FGUnlockRecipe.h"
 #include "FGBuildSubCategory.h"
+#include "SurfRampGeometry.h"
+#include "FGCustomizationRecipe.h"
 #include "SurfRampContent.generated.h"
 
 class UMaterialInterface;
@@ -53,6 +55,8 @@ class SURFRAMPS_API USurfRampRecipe : public UFGRecipe
 public:
 	void Setup(const FText& DisplayName, TSubclassOf<UFGItemDescriptor> Product, TSubclassOf<UFGItemDescriptor> Concrete,
 		const FSoftClassPath& BuildGun);
+	/** The paint gun only offers material sets for buildables whose recipe names its current material set. */
+	void SetMaterialCustomizationRecipe(TSubclassOf<UFGCustomizationRecipe> InRecipe) { mMaterialCustomizationRecipe = InRecipe; }
 };
 
 UCLASS() class SURFRAMPS_API URecipe_SurfRamp_TwoSided_S : public USurfRampRecipe { GENERATED_BODY() };
@@ -93,6 +97,21 @@ namespace SurfRampContent
 	/** Fill the content CDOs (idempotent). Returns false and logs if an FG asset couldn't be found. */
 	bool InitContentDefaults();
 
-	/** The ramp surface material: FG's concrete ramp material (rooted), or the engine default. */
-	UMaterialInterface* GetRampMaterial();
+	/** Add the ramps to FG's foundation material descriptors (customizer material sets). */
+	void RegisterMaterialSets();
+
+	/**
+	 * The ramp surface material for a foundation material set (the customizer's MaterialDesc): FG's ramp
+	 * material of that set (FICSIT when null/unknown), rooted; the engine default if FG content is missing.
+	 */
+	UMaterialInterface* GetRampMaterial(TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> MaterialDesc = nullptr);
+
+	/** The trim-sheet layout of that set's ramp texture (texture coordinates only; the shape never changes). */
+	SurfRampGeometry::FTrimLayout GetRampLayout(TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> MaterialDesc = nullptr);
+
+	/** FG's MaterialDesc_Invisible: the paint gun hides its hover target with it. */
+	inline bool IsInvisibleMaterialDesc(const UClass* MaterialDesc)
+	{
+		return MaterialDesc != nullptr && MaterialDesc->GetFName() == FName(TEXT("MaterialDesc_Invisible_C"));
+	}
 }
