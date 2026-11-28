@@ -6,6 +6,8 @@
 #include "ProceduralMeshComponent.h"
 #include "Materials/Material.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+#include "Engine/World.h"
 
 #define LOCTEXT_NAMESPACE "SurfRamps"
 
@@ -82,14 +84,97 @@ void ASurfRampBuildable::EndPlay(const EEndPlayReason::Type Reason)
 
 void ASurfRampBuildable::PlayBuildEffect()
 {
-	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp %s PlayBuildEffect"), *GetName());
 	Super::PlayBuildEffect();
+	// FG's effect animates its own static meshes and just hides ours until it ends: the ramp builds itself
+	// instead, growing from its start along its length, visible through FG's effect.
+	if (mRampMesh == nullptr || GetWorld() == nullptr) { return; }
+	mRevealStart = GetWorld()->GetTimeSeconds();
+	mRevealDone = false;
+	mRevealLogged = false;
+	GetWorldTimerManager().SetTimer(mRevealTimer, this, &ASurfRampBuildable::TickReveal, 1.0f / 60.0f, true);
+	TickReveal();
+}
+
+void ASurfRampBuildable::TickReveal()
+{
+	if (mRampMesh == nullptr || GetWorld() == nullptr) { return; }
+	const double Elapsed = GetWorld()->GetTimeSeconds() - mRevealStart;
+	if (!mRevealLogged)
+	{
+		mRevealLogged = true;
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp %s build effect: visible %d, hidden in game %d, actor hidden %d, material %s"),
+			*GetName(), mRampMesh->IsVisible() ? 1 : 0, mRampMesh->bHiddenInGame ? 1 : 0, IsHidden() ? 1 : 0,
+			*GetNameSafe(mRampMesh->GetMaterial(0)));
+	}
+	// Undo whatever FG's effect did to our mesh (every tick: it may reapply).
+	SetActorHiddenInGame(false);
+	mRampMesh->SetHiddenInGame(false);
+	mRampMesh->SetVisibility(true);
+	mRampMesh->SetMaterial(0, SurfRampContent::GetRampMaterial(mVisualMaterialDesc));
+	ApplyRealPrimitiveData();
+
+	if (!mRevealDone)
+	{
+		const float Fraction = FMath::Clamp(float(Elapsed / RevealSeconds), 0.0f, 1.0f);
+		if (Fraction >= 1.0f)
+		{
+			mRevealDone = true;
+			RebuildVisual(mVisualMaterialDesc);
+		}
+		else
+		{
+			RebuildVisualPartial(Fraction);
+		}
+	}
+	if (Elapsed > 10.0) { GetWorldTimerManager().ClearTimer(mRevealTimer); } // FG's effect is long over
+}
+
+void ASurfRampBuildable::RebuildVisualPartial(float Fraction)
+{
+	// The full visual mesh with only the triangles up to Fraction of the way from start to end (measured
+	// along the chord: monotonic along any segment that turns at most a half circle; ours turn a quarter).
+	const FSegment Local = GetLocalSegment();
+	const FMeshData Visual = MakeRampVisualMesh(GetShape(), Local, SurfRampContent::GetRampLayout(mVisualMaterialDesc));
+	const FVector Chord = Local.P1 - Local.P0;
+	const FVector Dir = Chord.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	double MinT = TNumericLimits<double>::Max(), MaxT = -TNumericLimits<double>::Max();
+	for (const FVector& V : Visual.Vertices)
+	{
+		const double T = FVector::DotProduct(V - Local.P0, Dir);
+		MinT = FMath::Min(MinT, T);
+		MaxT = FMath::Max(MaxT, T);
+	}
+	const double Limit = MinT + (MaxT - MinT) * Fraction;
+	TArray<int32> Triangles;
+	Triangles.Reserve(Visual.Triangles.Num());
+	for (int32 i = 0; i + 2 < Visual.Triangles.Num(); i += 3)
+	{
+		double Far = -TNumericLimits<double>::Max();
+		for (int32 k = 0; k < 3; ++k)
+		{
+			Far = FMath::Max(Far, FVector::DotProduct(Visual.Vertices[Visual.Triangles[i + k]] - Local.P0, Dir));
+		}
+		if (Far <= Limit)
+		{
+			Triangles.Append({ Visual.Triangles[i], Visual.Triangles[i + 1], Visual.Triangles[i + 2] });
+		}
+	}
+	mRampMesh->CreateMeshSection_LinearColor(0, Visual.Vertices, Triangles, Visual.Normals, Visual.UVs,
+		TArray<FLinearColor>(), ToProcTangents(Visual), /*bCreateCollision*/ false);
 }
 
 void ASurfRampBuildable::OnBuildEffectFinished()
 {
-	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Ramp %s build effect finished"), *GetName());
 	Super::OnBuildEffectFinished();
+	// FG restores what it changed; make sure the ramp ends whole and in its own material.
+	GetWorldTimerManager().ClearTimer(mRevealTimer);
+	if (mRampMesh == nullptr) { return; }
+	mRevealDone = true;
+	RebuildVisual(mVisualMaterialDesc);
+	mRampMesh->SetHiddenInGame(false);
+	mRampMesh->SetVisibility(true);
+	mRampMesh->SetMaterial(0, SurfRampContent::GetRampMaterial(mVisualMaterialDesc));
+	ApplyRealPrimitiveData();
 }
 
 void ASurfRampBuildable::OnRep_MaterialSet()

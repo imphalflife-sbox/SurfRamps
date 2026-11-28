@@ -107,6 +107,15 @@ protected:
 	TArray<float> mRealPrimitiveData; // the last non-hover customization data (colours etc.) on the mesh
 	void ApplyRealPrimitiveData();
 
+	// Build effect: the ramp grows from its start (FG's effect only knows static meshes).
+	static constexpr float RevealSeconds = 1.5f;
+	void TickReveal();
+	void RebuildVisualPartial(float Fraction);
+	FTimerHandle mRevealTimer;
+	double mRevealStart = 0.0;
+	bool mRevealDone = true;
+	bool mRevealLogged = false;
+
 	// Variant (set by the subclasses).
 	UPROPERTY(EditDefaultsOnly, Category = "Surf Ramp")
 	bool mOneSided = false;

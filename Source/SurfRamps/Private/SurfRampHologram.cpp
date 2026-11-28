@@ -27,6 +27,14 @@ namespace
 	bool   GLastBuiltMirrored = false;
 	double GLastBuiltTime = -1000.0;
 
+	// FG's hologram material draws a pattern from the mesh UVs; the ramp's trim-sheet UVs repeat every few
+	// metres and showed as big diagonal stripes. The hologram needs no texture: one constant UV.
+	FMeshData HologramMesh(FMeshData Mesh)
+	{
+		for (FVector2D& UV : Mesh.UVs) { UV = FVector2D(0.5, 0.5); }
+		return Mesh;
+	}
+
 	FVector Flat(const FVector& V)
 	{
 		return FVector(V.X, V.Y, 0.0f).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
@@ -310,7 +318,7 @@ void ASurfRampHologram::UpdatePreview(bool bShowSegment)
 	FSegment Local = mSeg;
 	Local.P0 -= mSeg.P0;
 	Local.P1 -= mSeg.P0;
-	const FMeshData Mesh = MakeRampVisualMesh(GetShape(), Local);
+	const FMeshData Mesh = HologramMesh(MakeRampVisualMesh(GetShape(), Local));
 	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
 		TArray<FLinearColor>(), ASurfRampBuildable::ToProcTangents(Mesh), /*bCreateCollision*/ false);
 	SetPlacementMaterialState(GetHologramMaterialState());
@@ -327,7 +335,7 @@ void ASurfRampHologram::ShowMarker(const FVector& At, const FVector& Dir, const 
 	Stub.StartUp = Up;
 	mPreview->SetWorldLocationAndRotation(At, FRotator::ZeroRotator);
 	mPreview->ClearAllMeshSections();
-	const FMeshData Mesh = MakeRampVisualMesh(GetShape(), Stub);
+	const FMeshData Mesh = HologramMesh(MakeRampVisualMesh(GetShape(), Stub));
 	mPreview->CreateMeshSection_LinearColor(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, Mesh.UVs,
 		TArray<FLinearColor>(), ASurfRampBuildable::ToProcTangents(Mesh), /*bCreateCollision*/ false);
 	SetPlacementMaterialState(GetHologramMaterialState());
