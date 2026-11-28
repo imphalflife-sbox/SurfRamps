@@ -29,17 +29,18 @@ namespace
 		TSubclassOf<USurfRampRecipe> Recipe;
 		FText Name;
 		bool bOneSided;
+		const TCHAR* Icon; // /SurfRamps/Icons/IconDesc_SurfRamp_<Icon>_256|512
 	};
 
 	TArray<FSurfVariant> Variants()
 	{
 		return {
-			{ ASurfRamp_TwoSided_S::StaticClass(), UDesc_SurfRamp_TwoSided_S::StaticClass(), URecipe_SurfRamp_TwoSided_S::StaticClass(), LOCTEXT("RTwoS", "Small Ramp"), false },
-			{ ASurfRamp_TwoSided_M::StaticClass(), UDesc_SurfRamp_TwoSided_M::StaticClass(), URecipe_SurfRamp_TwoSided_M::StaticClass(), LOCTEXT("RTwoM", "Medium Ramp"), false },
-			{ ASurfRamp_TwoSided_L::StaticClass(), UDesc_SurfRamp_TwoSided_L::StaticClass(), URecipe_SurfRamp_TwoSided_L::StaticClass(), LOCTEXT("RTwoL", "Large Ramp"), false },
-			{ ASurfRamp_OneSided_S::StaticClass(), UDesc_SurfRamp_OneSided_S::StaticClass(), URecipe_SurfRamp_OneSided_S::StaticClass(), LOCTEXT("ROneS", "Small Ramp"), true },
-			{ ASurfRamp_OneSided_M::StaticClass(), UDesc_SurfRamp_OneSided_M::StaticClass(), URecipe_SurfRamp_OneSided_M::StaticClass(), LOCTEXT("ROneM", "Medium Ramp"), true },
-			{ ASurfRamp_OneSided_L::StaticClass(), UDesc_SurfRamp_OneSided_L::StaticClass(), URecipe_SurfRamp_OneSided_L::StaticClass(), LOCTEXT("ROneL", "Large Ramp"), true },
+			{ ASurfRamp_TwoSided_S::StaticClass(), UDesc_SurfRamp_TwoSided_S::StaticClass(), URecipe_SurfRamp_TwoSided_S::StaticClass(), LOCTEXT("RTwoS", "Small Ramp"), false, TEXT("TwoSided_S") },
+			{ ASurfRamp_TwoSided_M::StaticClass(), UDesc_SurfRamp_TwoSided_M::StaticClass(), URecipe_SurfRamp_TwoSided_M::StaticClass(), LOCTEXT("RTwoM", "Medium Ramp"), false, TEXT("TwoSided_M") },
+			{ ASurfRamp_TwoSided_L::StaticClass(), UDesc_SurfRamp_TwoSided_L::StaticClass(), URecipe_SurfRamp_TwoSided_L::StaticClass(), LOCTEXT("RTwoL", "Large Ramp"), false, TEXT("TwoSided_L") },
+			{ ASurfRamp_OneSided_S::StaticClass(), UDesc_SurfRamp_OneSided_S::StaticClass(), URecipe_SurfRamp_OneSided_S::StaticClass(), LOCTEXT("ROneS", "Small Ramp"), true, TEXT("OneSided_S") },
+			{ ASurfRamp_OneSided_M::StaticClass(), UDesc_SurfRamp_OneSided_M::StaticClass(), URecipe_SurfRamp_OneSided_M::StaticClass(), LOCTEXT("ROneM", "Medium Ramp"), true, TEXT("OneSided_M") },
+			{ ASurfRamp_OneSided_L::StaticClass(), UDesc_SurfRamp_OneSided_L::StaticClass(), URecipe_SurfRamp_OneSided_L::StaticClass(), LOCTEXT("ROneL", "Large Ramp"), true, TEXT("OneSided_L") },
 		};
 	}
 
@@ -133,8 +134,18 @@ bool SurfRampContent::InitContentDefaults()
 	{
 		if (Obj) { Obj->AddToRoot(); }
 	}
-	GetMutableDefault<USC_SurfRamps_TwoSided>()->Setup(LOCTEXT("SecTwo", "Surf Ramps (Two-Sided)"), 100.0f, SmallIcon);
-	GetMutableDefault<USC_SurfRamps_OneSided>()->Setup(LOCTEXT("SecOne", "Surf Ramps (One-Sided)"), 101.0f, SmallIcon);
+	// Each ramp's own icon (rendered from the real mesh, Tools/render_icons.py); the catwalk icon if missing.
+	auto LoadIcon = [&](const TCHAR* Variant, int32 Size, UTexture2D* Fallback)
+	{
+		const FString Name = FString::Printf(TEXT("IconDesc_SurfRamp_%s_%d"), Variant, Size);
+		const FString Path = FString::Printf(TEXT("/SurfRamps/Icons/%s.%s"), *Name, *Name);
+		UTexture2D* Icon = LoadObject<UTexture2D>(nullptr, *Path);
+		UE_CLOG(Icon == nullptr, LogSurfRamps, Warning, TEXT("[Surf] Icon missing: %s"), *Path);
+		if (Icon) { Icon->AddToRoot(); }
+		return Icon ? Icon : Fallback;
+	};
+	GetMutableDefault<USC_SurfRamps_TwoSided>()->Setup(LOCTEXT("SecTwo", "Surf Ramps (Two-Sided)"), 100.0f, LoadIcon(TEXT("TwoSided_L"), 256, SmallIcon));
+	GetMutableDefault<USC_SurfRamps_OneSided>()->Setup(LOCTEXT("SecOne", "Surf Ramps (One-Sided)"), 101.0f, LoadIcon(TEXT("OneSided_L"), 256, SmallIcon));
 
 	TArray<TSubclassOf<UFGRecipe>> Recipes;
 	float Priority = 0.0f;
@@ -143,7 +154,8 @@ bool SurfRampContent::InitContentDefaults()
 		const TSubclassOf<UFGCategory> Section = V.bOneSided
 			? TSubclassOf<UFGCategory>(USC_SurfRamps_OneSided::StaticClass())
 			: TSubclassOf<UFGCategory>(USC_SurfRamps_TwoSided::StaticClass());
-		V.Descriptor.GetDefaultObject()->Setup(V.Buildable, SmallIcon, BigIcon, Category, Section, Priority);
+		V.Descriptor.GetDefaultObject()->Setup(V.Buildable, LoadIcon(V.Icon, 256, SmallIcon), LoadIcon(V.Icon, 512, BigIcon),
+			Category, Section, Priority);
 		V.Recipe.GetDefaultObject()->Setup(V.Name, V.Descriptor, Concrete, BuildGun);
 		Recipes.Add(V.Recipe);
 		Priority += 1.0f;
