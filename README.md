@@ -6,7 +6,7 @@ for getting around your factory fast.
 
 ## Features
 
-- **Surf ramps** in two shapes (two-sided prism, one-sided half prism) and three sizes (2 / 4 / 8 m).
+- **Surf ramps** in two shapes (two-sided prism, one-sided half prism) and three sizes (2 / 4 / 8 m), in the Foundations tab.
   Drawn like pipes, straight into the air: click a point, set its height, click the end, set its
   height. Chain and extend them from their ends, mount them on walls, curve them up into loops one
   quarter at a time.
@@ -16,7 +16,17 @@ for getting around your factory fast.
   each tier. They cost the matching Conveyor Belt's ingredients per metre and unlock with it.
   Scroll while placing to reverse the direction.
 
-## Requirements
+## Screenshots
+
+![Surf ramps chained into the air, painted](docs/screenshots/ramps-in-the-air.jpg)
+
+![Surf Ramps and Surf Boosters in the Foundations tab](docs/screenshots/build-menu.jpg)
+
+![Two-sided and one-sided ramps](docs/screenshots/two-sided-and-one-sided.jpg)
+
+![Small, medium and large ramps](docs/screenshots/sizes.jpg)
+
+&
 
 - Satisfactory Mod Loader 3.12+
 - Half-Life Movement 1.1.0+
