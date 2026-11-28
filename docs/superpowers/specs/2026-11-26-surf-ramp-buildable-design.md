@@ -301,6 +301,10 @@ hologram work, because a failure changes the architecture:
    HL.Debug before fixing.
    Expected result: leaving a belt by jumping keeps `ground HL velocity + belt velocity`, as in
    vanilla.
+   **Resolved 2026-11-28, no change needed:** a per-frame trace of belt jumps showed the airborne
+   velocity is exactly own + belt and holds through the air (e.g. standing on a (86,224) belt ->
+   (86,224) airborne), and an in-game A/B against `HL.Enabled 0` felt the same. The belt work is
+   not part of 1.1.0.
 4. Boosters Mk1–4.
 
 ## Left to the builder
