@@ -38,6 +38,8 @@ public:
 	int32 GetTier() const { return mTier; }
 	/** Push of this tier (cm/s^2): always added while surfing it, whatever the speed. */
 	float GetAcceleration() const;
+	/** Kick of this tier (cm/s): added once each time the player starts touching it (Surf.BoostMode 1). */
+	float GetKickSpeed() const;
 	/** Tier colour of the chevrons (linear). */
 	FLinearColor GetTierColor() const;
 

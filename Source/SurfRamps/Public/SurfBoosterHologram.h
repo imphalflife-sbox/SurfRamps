@@ -21,6 +21,7 @@ class SURFRAMPS_API ASurfBoosterHologram : public AFGBuildableHologram
 public:
 	ASurfBoosterHologram();
 
+	virtual void BeginPlay() override;
 	virtual bool TryUpgrade(const FHitResult& HitResult) override;
 	virtual AActor* GetUpgradedActor() const override;
 	virtual void SetHologramLocationAndRotation(const FHitResult& HitResult) override;

@@ -25,6 +25,16 @@ ASurfBoosterHologram::ASurfBoosterHologram()
 	ASurfBoosterBuildable::SetupChevronComponent(mPreview);
 }
 
+void ASurfBoosterHologram::BeginPlay()
+{
+	Super::BeginPlay();
+	// FG holograms only accept hits on static geometry by default ("buildings are not valid hits"), so
+	// aiming at a ramp counted as aiming at nothing and the hologram stayed hidden. A booster is placed
+	// on a ramp: make ramps (and boosters, to aim at an existing one) valid hits.
+	AddValidHitClass(ASurfRampBuildable::StaticClass());
+	AddValidHitClass(ASurfBoosterBuildable::StaticClass());
+}
+
 ASurfRampBuildable* ASurfBoosterHologram::RampFromHit(const FHitResult& HitResult)
 {
 	AActor* Actor = HitResult.GetActor();
@@ -70,7 +80,12 @@ void ASurfBoosterHologram::OnInvalidHitResult()
 
 void ASurfBoosterHologram::Target(ASurfRampBuildable* Ramp)
 {
-	if (Ramp != mTargetRamp.Get() && !mUpgradeTarget.IsValid()) { mReversed = false; } // a new bare ramp
+	if (Ramp != mTargetRamp.Get())
+	{
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Booster hologram target: %s%s"), *GetNameSafe(Ramp),
+			mUpgradeTarget.IsValid() ? TEXT(" (upgrade)") : TEXT(""));
+		if (!mUpgradeTarget.IsValid()) { mReversed = false; } // a new bare ramp
+	}
 	mTargetRamp = Ramp;
 	const ASurfBoosterBuildable* Existing = Ramp ? Ramp->GetBooster() : nullptr;
 	mSameTier = Existing != nullptr && Existing->GetClass() == GetBuildClass();

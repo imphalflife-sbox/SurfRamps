@@ -26,5 +26,6 @@ private:
 	// The last boosted ramp's sampled path in world space (rebuilt when the ramp changes).
 	TWeakObjectPtr<ASurfRampBuildable> mPathRamp;
 	TArray<SurfRampGeometry::FRampFrame> mPath;
-	bool mWasBoosting = false;
+	bool mWasBoosting = false;                         // touching a booster last tick
+	TWeakObjectPtr<class ASurfBoosterBuildable> mLastBooster; // which one (moving to another is a new touch)
 };

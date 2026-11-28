@@ -15,6 +15,8 @@ namespace
 {
 	// Push per tier (cm/s^2), to tune in game. No speed cap: a booster always adds speed, more with each tier.
 	constexpr float TierAccel[4] = { 1000.0f, 1600.0f, 2400.0f, 3500.0f };
+	// Kick per touch (cm/s), to tune in game: added once each time the player starts touching the booster.
+	constexpr float TierKick[4] = { 300.0f, 500.0f, 750.0f, 1000.0f };
 	const FLinearColor TierColors[4] = {
 		FLinearColor(0.15f, 1.0f, 0.25f),  // Mk1 green
 		FLinearColor(0.1f, 0.85f, 1.0f),   // Mk2 cyan
@@ -128,6 +130,7 @@ void ASurfBoosterBuildable::RebuildChevrons()
 }
 
 float ASurfBoosterBuildable::GetAcceleration() const { return TierAccel[FMath::Clamp(mTier, 1, 4) - 1]; }
+float ASurfBoosterBuildable::GetKickSpeed() const { return TierKick[FMath::Clamp(mTier, 1, 4) - 1]; }
 FLinearColor ASurfBoosterBuildable::GetTierColor() const { return TierColors[FMath::Clamp(mTier, 1, 4) - 1]; }
 
 int32 ASurfBoosterBuildable::CostMultiplierFor(const ASurfRampBuildable* Ramp)
