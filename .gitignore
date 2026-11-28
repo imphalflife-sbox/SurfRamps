@@ -25,3 +25,7 @@ Thumbs.db
 *.swp
 *~
 .superpowers/
+
+# Python
+__pycache__/
+*.pyc
