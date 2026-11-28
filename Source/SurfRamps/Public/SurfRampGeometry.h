@@ -203,6 +203,24 @@ namespace SurfRampGeometry
 	// collision mesh.
 	FMeshData MakeRampVisualMesh(const FRampShape& Shape, const FSegment& S, const FTrimLayout& Layout = FTrimLayout());
 
+	// --- Boosters ---------------------------------------------------------------------------------
+
+	// The path frame at arc distance D (clamped to the path), interpolated between samples.
+	FRampFrame FrameAtDistance(const TArray<FRampFrame>& Path, float D);
+
+	// The path frame nearest to Point (interpolated between samples): its Forward is the ramp's direction there.
+	FRampFrame NearestFrame(const TArray<FRampFrame>& Path, const FVector& Point);
+
+	// The profile edges a player surfs on (outward normal pointing up): both faces of a prism, the face of
+	// a half prism; not the base or a one-sided ramp's vertical back. Pairs of profile point indices.
+	TArray<TPair<int32, int32>> SurfFaceEdges(const FProfile& Profile);
+
+	// Booster chevrons: a row of ">" marks on every surf face, every Spacing cm, pointing along the
+	// segment (against it when bReversed), floating Offset cm above the face. UV.X = arc distance in the
+	// push direction (m), UV.Y = across the face (0..1), for a panning material.
+	FMeshData MakeChevronMesh(const FRampShape& Shape, const FSegment& S, bool bReversed,
+		float Spacing = 400.0f, float Offset = 1.5f);
+
 	// Sweep Profile along Path: one flat-shaded strip per profile edge (welded along the path), plus
 	// fan-triangulated end caps (profiles here are star-shaped from point 0), each optional so chained
 	// joins can omit them. Triangles are wound for UE's convention (front face where (C-A)x(B-A)

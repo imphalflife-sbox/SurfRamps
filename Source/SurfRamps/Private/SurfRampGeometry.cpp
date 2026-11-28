@@ -714,3 +714,153 @@ namespace SurfRampGeometry
 		return At(Cross > 0.0 ? UE_HALF_PI : -UE_HALF_PI);
 	}
 }
+
+namespace SurfRampGeometry
+{
+	FRampFrame FrameAtDistance(const TArray<FRampFrame>& Path, float D)
+	{
+		if (Path.Num() == 0) { return FRampFrame(); }
+		if (Path.Num() == 1 || D <= Path[0].Distance) { return Path[0]; }
+		for (int32 i = 1; i < Path.Num(); ++i)
+		{
+			const FRampFrame& A = Path[i - 1];
+			const FRampFrame& B = Path[i];
+			if (D <= B.Distance || i == Path.Num() - 1)
+			{
+				const float Span = FMath::Max(B.Distance - A.Distance, KINDA_SMALL_NUMBER);
+				const float T = FMath::Clamp((D - A.Distance) / Span, 0.0f, 1.0f);
+				FRampFrame F;
+				F.Location = FMath::Lerp(A.Location, B.Location, T);
+				F.Forward = FMath::Lerp(A.Forward, B.Forward, T).GetSafeNormal(UE_SMALL_NUMBER, A.Forward);
+				F.Right = FMath::Lerp(A.Right, B.Right, T).GetSafeNormal(UE_SMALL_NUMBER, A.Right);
+				F.Up = FMath::Lerp(A.Up, B.Up, T).GetSafeNormal(UE_SMALL_NUMBER, A.Up);
+				F.Distance = FMath::Lerp(A.Distance, B.Distance, T);
+				return F;
+			}
+		}
+		return Path.Last();
+	}
+
+	FRampFrame NearestFrame(const TArray<FRampFrame>& Path, const FVector& Point)
+	{
+		if (Path.Num() < 2) { return Path.Num() == 1 ? Path[0] : FRampFrame(); }
+		double BestDistSq = TNumericLimits<double>::Max();
+		float BestD = 0.0f;
+		for (int32 i = 1; i < Path.Num(); ++i)
+		{
+			const FVector A = Path[i - 1].Location;
+			const FVector AB = Path[i].Location - A;
+			const double Len2 = AB.SizeSquared();
+			const double T = Len2 > 0.0 ? FMath::Clamp(FVector::DotProduct(Point - A, AB) / Len2, 0.0, 1.0) : 0.0;
+			const double DistSq = FVector::DistSquared(Point, A + AB * T);
+			if (DistSq < BestDistSq)
+			{
+				BestDistSq = DistSq;
+				BestD = FMath::Lerp(Path[i - 1].Distance, Path[i].Distance, float(T));
+			}
+		}
+		return FrameAtDistance(Path, BestD);
+	}
+
+	namespace
+	{
+		// Outward normal of profile edge A->B in (Right, Up) coordinates (profiles are CCW).
+		FVector2D EdgeOutward(const FVector2D& A, const FVector2D& B)
+		{
+			const FVector2D E = B - A;
+			return FVector2D(E.Y, -E.X).GetSafeNormal();
+		}
+
+		// Appends quad Q0..Q3 (in order around it) facing along N.
+		void AddQuad(FMeshData& M, const FVector Q[4], const FVector2D UV[4], const FVector& N, const FVector& Tangent)
+		{
+			const int32 Base = M.Vertices.Num();
+			for (int32 k = 0; k < 4; ++k)
+			{
+				M.Vertices.Add(Q[k]);
+				M.UVs.Add(UV[k]);
+				M.Normals.Add(N);
+				M.Tangents.Add(Tangent);
+			}
+			// UE front face: (C-A)x(B-A) along the normal.
+			const bool bFlip = FVector::DotProduct(FVector::CrossProduct(Q[2] - Q[0], Q[1] - Q[0]), N) < 0.0;
+			const int32 I[6] = { 0, 1, 2, 0, 2, 3 };
+			for (int32 k = 0; k < 6; k += 3)
+			{
+				M.Triangles.Add(Base + I[k]);
+				M.Triangles.Add(Base + (bFlip ? I[k + 2] : I[k + 1]));
+				M.Triangles.Add(Base + (bFlip ? I[k + 1] : I[k + 2]));
+			}
+		}
+	}
+
+	TArray<TPair<int32, int32>> SurfFaceEdges(const FProfile& Profile)
+	{
+		TArray<TPair<int32, int32>> Out;
+		const int32 N = Profile.Points.Num();
+		for (int32 i = 0; i < N; ++i)
+		{
+			const int32 j = (i + 1) % N;
+			if (EdgeOutward(Profile.Points[i], Profile.Points[j]).Y > 0.05) { Out.Emplace(i, j); }
+		}
+		return Out;
+	}
+
+	FMeshData MakeChevronMesh(const FRampShape& Shape, const FSegment& S, bool bReversed, float Spacing, float Offset)
+	{
+		const FProfile Profile = Shape.bOneSided
+			? MakeHalfPrismProfile(Shape.FaceAngleDeg, Shape.Height, Shape.bMirrored)
+			: MakePrismProfile(Shape.FaceAngleDeg, Shape.Height);
+		const TArray<FRampFrame> Path = MakeSegmentPath(S);
+		FMeshData M;
+		if (Path.Num() < 2) { return M; }
+		const float Length = Path.Last().Distance;
+
+		// Chevron proportions, scaled with the face so small ramps get small marks.
+		const float Depth = FMath::Clamp(Shape.Height * 0.35f, 60.0f, 250.0f);   // tip to apex along the path
+		const float Thick = Depth * 0.35f;                                       // arm width along the path
+		const float Sign = bReversed ? -1.0f : 1.0f;
+		const float Step = FMath::Max(Spacing, Depth + Thick + 50.0f);
+		const int32 Count = FMath::Max(1, FMath::FloorToInt((Length - Depth - Thick) / Step) + 1);
+		const float Used = (Count - 1) * Step + Depth + Thick;
+		const float Start = (Length - Used) * 0.5f; // centre the row along the segment
+
+		for (const TPair<int32, int32>& Edge : SurfFaceEdges(Profile))
+		{
+			const FVector2D A = Profile.Points[Edge.Key];
+			const FVector2D B = Profile.Points[Edge.Value];
+			const FVector2D Out2 = EdgeOutward(A, B);
+			// World point at arc distance D, fraction V across the face, lifted off the surface.
+			auto At = [&](float D, float V, FVector* OutN = nullptr)
+			{
+				const FRampFrame F = FrameAtDistance(Path, D);
+				const FVector2D P = FMath::Lerp(A, B, V);
+				const FVector N = (F.Right * Out2.X + F.Up * Out2.Y).GetSafeNormal();
+				if (OutN) { *OutN = N; }
+				return F.Location + F.Right * P.X + F.Up * P.Y + N * Offset;
+			};
+			for (int32 c = 0; c < Count; ++c)
+			{
+				// Tail edge of the mark (along the push), the apex Depth further along.
+				const float D0 = bReversed ? Start + Used - c * Step : Start + c * Step;
+				for (int32 Arm = 0; Arm < 2; ++Arm)
+				{
+					const float VTip = Arm == 0 ? 0.2f : 0.8f;
+					const float Ds[4] = { D0, D0 + Sign * Depth, D0 + Sign * (Depth + Thick), D0 + Sign * Thick };
+					const float Vs[4] = { VTip, 0.5f, 0.5f, VTip };
+					FVector Q[4];
+					FVector2D UV[4];
+					FVector N;
+					for (int32 k = 0; k < 4; ++k)
+					{
+						Q[k] = At(Ds[k], Vs[k], k == 0 ? &N : nullptr);
+						UV[k] = FVector2D(Sign * Ds[k] / 100.0f, Vs[k]);
+					}
+					const FVector Tangent = (FrameAtDistance(Path, D0).Forward * Sign).GetSafeNormal();
+					AddQuad(M, Q, UV, N, Tangent);
+				}
+			}
+		}
+		return M;
+	}
+}

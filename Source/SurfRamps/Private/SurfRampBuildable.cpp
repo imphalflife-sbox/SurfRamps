@@ -2,6 +2,7 @@
 #include "SurfRamps.h"
 #include "SurfRampHologram.h"
 #include "SurfRampContent.h"
+#include "SurfBoosterBuildable.h"
 #include "FGSwatchGroup.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/Material.h"
@@ -397,3 +398,12 @@ SURF_RAMP_VARIANT(ASurfRamp_OneSided_L, true,  800.0f, LOCTEXT("OneL", "Large Ra
 
 #undef SURF_RAMP_VARIANT
 #undef LOCTEXT_NAMESPACE
+
+void ASurfRampBuildable::GetChildDismantleActors_Implementation(TArray<AActor*>& out_ChildDismantleActors) const
+{
+	Super::GetChildDismantleActors_Implementation(out_ChildDismantleActors);
+	if (AActor* Booster = mBooster.Get())
+	{
+		out_ChildDismantleActors.AddUnique(Booster);
+	}
+}

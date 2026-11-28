@@ -1,5 +1,7 @@
 #include "SurfRampContent.h"
 #include "SurfRampBuildable.h"
+#include "SurfBoosterBuildable.h"
+#include "FGRecipeManager.h"
 #include "Unlocks/FGUnlockRecipe.h"
 #include "Resources/FGItemDescriptor.h"
 #include "FGCategory.h"
@@ -102,10 +104,10 @@ void USurfRampRecipe::Setup(const FText& DisplayName, TSubclassOf<UFGItemDescrip
 	mProducedIn = { TSoftClassPtr<UObject>(BuildGun) };
 }
 
-void USchematic_SurfRamps::Setup(const TArray<TSubclassOf<UFGRecipe>>& Recipes)
+void USchematic_SurfRamps::Setup(const FText& DisplayName, const TArray<TSubclassOf<UFGRecipe>>& Recipes)
 {
 	mType = ESchematicType::EST_Custom;
-	mDisplayName = LOCTEXT("Schematic", "Surf Ramps");
+	mDisplayName = DisplayName;
 	mTechTier = 0;
 	mCost.Reset();
 	USurfRampUnlockRecipe* Unlock = NewObject<USurfRampUnlockRecipe>(this, TEXT("UnlockSurfRamps"));
@@ -114,6 +116,83 @@ void USchematic_SurfRamps::Setup(const TArray<TSubclassOf<UFGRecipe>>& Recipes)
 	// referenced from a CDO gets collected (that freed unlock crashed FG's FixupSave_FindBuiltByRecipe).
 	Unlock->AddToRoot();
 	mUnlocks = { Unlock };
+}
+
+void USurfRampRecipe::SetupWithIngredients(const FText& DisplayName, TSubclassOf<UFGItemDescriptor> Product,
+	const TArray<FItemAmount>& Ingredients, const FSoftClassPath& BuildGun)
+{
+	mDisplayName = DisplayName;
+	mIngredients = Ingredients; // per unit; the hologram's cost multiplier scales it by length
+	mProduct = { FItemAmount(Product, 1) };
+	mProducedIn = { TSoftClassPtr<UObject>(BuildGun) };
+}
+
+namespace
+{
+	// The vanilla belt recipe of a booster tier gives its ingredients and its unlock.
+	const TCHAR* const BeltRecipePaths[4] = {
+		TEXT("/Game/FactoryGame/Recipes/Buildings/Recipe_ConveyorBeltMk1.Recipe_ConveyorBeltMk1_C"),
+		TEXT("/Game/FactoryGame/Recipes/Buildings/Recipe_ConveyorBeltMk2.Recipe_ConveyorBeltMk2_C"),
+		TEXT("/Game/FactoryGame/Recipes/Buildings/Recipe_ConveyorBeltMk3.Recipe_ConveyorBeltMk3_C"),
+		TEXT("/Game/FactoryGame/Recipes/Buildings/Recipe_ConveyorBeltMk4.Recipe_ConveyorBeltMk4_C"),
+	};
+
+	struct FBoosterTier
+	{
+		TSubclassOf<AFGBuildable> Buildable;
+		TSubclassOf<USurfRampDescriptor> Descriptor;
+		TSubclassOf<USurfRampRecipe> Recipe;
+		TSubclassOf<UFGSchematic> Schematic;
+		FText Name;
+	};
+
+	TArray<FBoosterTier> BoosterTiers()
+	{
+		return {
+			{ ASurfBooster_Mk1::StaticClass(), UDesc_SurfBooster_Mk1::StaticClass(), URecipe_SurfBooster_Mk1::StaticClass(), USchematic_SurfBooster_Mk1::StaticClass(), LOCTEXT("BMk1", "Surf Booster Mk.1") },
+			{ ASurfBooster_Mk2::StaticClass(), UDesc_SurfBooster_Mk2::StaticClass(), URecipe_SurfBooster_Mk2::StaticClass(), USchematic_SurfBooster_Mk2::StaticClass(), LOCTEXT("BMk2", "Surf Booster Mk.2") },
+			{ ASurfBooster_Mk3::StaticClass(), UDesc_SurfBooster_Mk3::StaticClass(), URecipe_SurfBooster_Mk3::StaticClass(), USchematic_SurfBooster_Mk3::StaticClass(), LOCTEXT("BMk3", "Surf Booster Mk.3") },
+			{ ASurfBooster_Mk4::StaticClass(), UDesc_SurfBooster_Mk4::StaticClass(), URecipe_SurfBooster_Mk4::StaticClass(), USchematic_SurfBooster_Mk4::StaticClass(), LOCTEXT("BMk4", "Surf Booster Mk.4") },
+		};
+	}
+
+	// Loaded belt recipes (rooted), parallel to BoosterTiers(); null where missing.
+	TSubclassOf<UFGRecipe> GBeltRecipes[4];
+
+	void InitBoosterContent(TSubclassOf<UFGCategory> Category, UTexture2D* SmallIcon, UTexture2D* BigIcon,
+		const FSoftClassPath& BuildGun, bool& bOk)
+	{
+		// Booster icons are still to make: the large two-sided ramp's for now.
+		auto Icon = [](int32 Size, UTexture2D* Fallback)
+		{
+			const FString Name = FString::Printf(TEXT("IconDesc_SurfRamp_TwoSided_L_%d"), Size);
+			UTexture2D* T = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/SurfRamps/Icons/%s.%s"), *Name, *Name));
+			if (T) { T->AddToRoot(); }
+			return T ? T : Fallback;
+		};
+		UTexture2D* Small = Icon(256, SmallIcon);
+		UTexture2D* Big = Icon(512, BigIcon);
+		GetMutableDefault<USC_SurfBoosters>()->Setup(LOCTEXT("SecBoost", "Surf Boosters"), 102.0f, Small);
+
+		const TArray<FBoosterTier> Tiers = BoosterTiers();
+		for (int32 i = 0; i < Tiers.Num(); ++i)
+		{
+			const FBoosterTier& T = Tiers[i];
+			UClass* Belt = LoadClass<UFGRecipe>(nullptr, BeltRecipePaths[i]);
+			if (Belt == nullptr)
+			{
+				UE_LOG(LogSurfRamps, Error, TEXT("[Surf] Could not load %s"), BeltRecipePaths[i]);
+				bOk = false;
+				continue;
+			}
+			Belt->AddToRoot();
+			GBeltRecipes[i] = Belt;
+			T.Descriptor.GetDefaultObject()->Setup(T.Buildable, Small, Big, Category, USC_SurfBoosters::StaticClass(), float(i));
+			T.Recipe.GetDefaultObject()->SetupWithIngredients(T.Name, T.Descriptor,
+				Belt->GetDefaultObject<UFGRecipe>()->GetIngredients(), BuildGun);
+			CastChecked<USchematic_SurfRamps>(T.Schematic->GetDefaultObject())->Setup(T.Name, { T.Recipe });
+		}
+	}
 }
 
 bool SurfRampContent::InitContentDefaults()
@@ -160,7 +239,8 @@ bool SurfRampContent::InitContentDefaults()
 		Recipes.Add(V.Recipe);
 		Priority += 1.0f;
 	}
-	GetMutableDefault<USchematic_SurfRamps>()->Setup(Recipes);
+	GetMutableDefault<USchematic_SurfRamps>()->Setup(LOCTEXT("Schematic", "Surf Ramps"), Recipes);
+	InitBoosterContent(Category, SmallIcon, BigIcon, BuildGun, bOk);
 	RegisterMaterialSets();
 
 	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Content defaults initialised (%d recipes, assets ok=%d)"), Recipes.Num(), bOk ? 1 : 0);
@@ -172,6 +252,7 @@ USurfRampsGameWorldModule::USurfRampsGameWorldModule()
 {
 	bRootModule = true;
 	mSchematics.Add(USchematic_SurfRamps::StaticClass());
+	for (const FBoosterTier& T : BoosterTiers()) { mSchematics.Add(T.Schematic); }
 }
 
 namespace
@@ -211,6 +292,25 @@ namespace
 		{
 			UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Surf Ramps schematic already unlocked."));
 		}
+		// Booster tiers follow the belts: grant MkN once the vanilla Conveyor Belt MkN is unlocked. Checked
+		// now and then every few seconds (cheap), so a belt unlocked mid-game brings its booster along.
+		FTimerHandle BoosterHandle;
+		World->GetTimerManager().SetTimer(BoosterHandle, FTimerDelegate::CreateLambda([WeakWorld]()
+		{
+			UWorld* W = WeakWorld.Get();
+			AFGSchematicManager* Schematics = W ? AFGSchematicManager::Get(W) : nullptr;
+			AFGRecipeManager* Recipes = W ? AFGRecipeManager::Get(W) : nullptr;
+			if (Schematics == nullptr || Recipes == nullptr) { return; }
+			const TArray<FBoosterTier> Tiers = BoosterTiers();
+			for (int32 i = 0; i < Tiers.Num(); ++i)
+			{
+				if (!GBeltRecipes[i] || Schematics->IsSchematicPurchased(Tiers[i].Schematic)) { continue; }
+				if (!Recipes->IsRecipeAvailable(GBeltRecipes[i])) { continue; }
+				Schematics->GiveAccessToSchematic(Tiers[i].Schematic, nullptr,
+					ESchematicUnlockFlags::Force | ESchematicUnlockFlags::SuppressNarrativeMessages);
+				UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Granted Surf Booster Mk.%d (belt Mk.%d unlocked)."), i + 1, i + 1);
+			}
+		}), 5.0f, true, 0.1f);
 	}
 }
 

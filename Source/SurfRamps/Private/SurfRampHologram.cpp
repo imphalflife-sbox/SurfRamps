@@ -27,6 +27,13 @@ namespace
 	bool   GLastBuiltMirrored = false;
 	double GLastBuiltTime = -1000.0;
 
+	// A segment may be at most 60 m (ValidateSegment): the drawn end stops there instead of the whole
+	// preview turning invalid when the aim runs further.
+	FVector ClampReach(const FVector& P0, const FVector& P1)
+	{
+		return P0 + (P1 - P0).GetClampedToMaxSize(5990.0);
+	}
+
 	// FG's hologram material draws a pattern from the mesh UVs; the ramp's trim-sheet UVs repeat every few
 	// metres and showed as big diagonal stripes. The hologram needs no texture: one constant UV.
 	FMeshData HologramMesh(FMeshData Mesh)
@@ -273,7 +280,7 @@ void ASurfRampHologram::RebuildSegment(const FVector& P1)
 	if (mChain.IsSet())
 	{
 		// Steep ends snap into the vertical plane of the start direction (no twisting climbs).
-		const FVector P1c = ConstrainSteepEnd(mChain->Location, mChain->Tangent, P1, mChain->UpNoRoll);
+		const FVector P1c = ConstrainSteepEnd(mChain->Location, mChain->Tangent, ClampReach(mChain->Location, P1), mChain->UpNoRoll);
 		mSeg = ChainSegment(mChain.GetValue(), P1c, 0.0f); // leaves in the direction the previous one ended
 		mSegMirrored = mMirrored;
 	}
@@ -285,7 +292,7 @@ void ASurfRampHologram::RebuildSegment(const FVector& P1)
 		FVector T0 = StartDir();
 		const bool bFlip = FVector::DotProduct(P1 - mStart, T0) < 0.0;
 		if (bFlip) { T0 = -T0; }
-		const FVector P1c = ConstrainSteepEnd(mStart, T0, P1); // steep ends: no twisting climbs
+		const FVector P1c = ConstrainSteepEnd(mStart, T0, ClampReach(mStart, P1)); // steep ends: no twisting climbs
 		mSeg = FSegment();
 		mSeg.P0 = mStart;
 		mSeg.T0 = T0;

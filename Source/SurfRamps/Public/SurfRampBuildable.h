@@ -36,6 +36,14 @@ public:
 	/** Set the segment in WORLD space (the actor must already be at WorldSeg.P0, identity rotation). */
 	void SetSegment(const SurfRampGeometry::FSegment& WorldSeg, bool bMirrored);
 	SurfRampGeometry::FSegment GetWorldSegment() const;
+	/** The segment in actor space (the actor sits at P0 with identity rotation). */
+	SurfRampGeometry::FSegment GetLocalSegment() const;
+
+	/** The booster laid over this ramp, if any (registered by the booster; not saved here). */
+	void SetBooster(class ASurfBoosterBuildable* Booster) { mBooster = Booster; }
+	class ASurfBoosterBuildable* GetBooster() const { return mBooster.Get(); }
+	/** Dismantling the ramp takes its booster along. */
+	virtual void GetChildDismantleActors_Implementation(TArray<AActor*>& out_ChildDismantleActors) const override;
 
 	/** The open end to chain from: bEnd = the drawn end, else the start (extending backwards). */
 	SurfRampGeometry::FSegmentEnd GetOpenEnd(bool bEnd) const;
@@ -76,7 +84,6 @@ protected:
 	void RebuildMesh();
 	/** The visible section for a material set (its texture's trim layout); the shape is the same for all. */
 	void RebuildVisual(TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> MaterialDesc);
-	SurfRampGeometry::FSegment GetLocalSegment() const;
 
 	// Segment, actor-local (actor sits at P0 with identity rotation).
 	UPROPERTY(SaveGame, ReplicatedUsing = OnRep_Segment)
@@ -104,6 +111,7 @@ protected:
 	bool mHasRenderedMaterial = false;
 	TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> mVisualMaterialDesc; // the set section 0 was laid out for
 	TSubclassOf<class UFGFactoryCustomizationDescriptor_Material> mPaintPreviewDesc;   // shown instead of "invisible"
+	TWeakObjectPtr<class ASurfBoosterBuildable> mBooster;
 	TArray<float> mRealPrimitiveData; // the last non-hover customization data (colours etc.) on the mesh
 	void ApplyRealPrimitiveData();
 

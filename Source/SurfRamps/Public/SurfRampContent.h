@@ -31,6 +31,7 @@ public:
 
 UCLASS() class SURFRAMPS_API USC_SurfRamps_OneSided : public USurfRampSubCategory { GENERATED_BODY() };
 UCLASS() class SURFRAMPS_API USC_SurfRamps_TwoSided : public USurfRampSubCategory { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API USC_SurfBoosters : public USurfRampSubCategory { GENERATED_BODY() };
 
 UCLASS(Abstract)
 class SURFRAMPS_API USurfRampDescriptor : public UFGBuildingDescriptor
@@ -47,6 +48,10 @@ UCLASS() class SURFRAMPS_API UDesc_SurfRamp_TwoSided_L : public USurfRampDescrip
 UCLASS() class SURFRAMPS_API UDesc_SurfRamp_OneSided_S : public USurfRampDescriptor { GENERATED_BODY() };
 UCLASS() class SURFRAMPS_API UDesc_SurfRamp_OneSided_M : public USurfRampDescriptor { GENERATED_BODY() };
 UCLASS() class SURFRAMPS_API UDesc_SurfRamp_OneSided_L : public USurfRampDescriptor { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API UDesc_SurfBooster_Mk1 : public USurfRampDescriptor { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API UDesc_SurfBooster_Mk2 : public USurfRampDescriptor { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API UDesc_SurfBooster_Mk3 : public USurfRampDescriptor { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API UDesc_SurfBooster_Mk4 : public USurfRampDescriptor { GENERATED_BODY() };
 
 UCLASS(Abstract)
 class SURFRAMPS_API USurfRampRecipe : public UFGRecipe
@@ -57,6 +62,9 @@ public:
 		const FSoftClassPath& BuildGun);
 	/** The paint gun only offers material sets for buildables whose recipe names its current material set. */
 	void SetMaterialCustomizationRecipe(TSubclassOf<UFGCustomizationRecipe> InRecipe) { mMaterialCustomizationRecipe = InRecipe; }
+	/** Boosters: the ingredients of a vanilla recipe (a belt tier), per unit of the cost multiplier. */
+	void SetupWithIngredients(const FText& DisplayName, TSubclassOf<UFGItemDescriptor> Product, const TArray<FItemAmount>& Ingredients,
+		const FSoftClassPath& BuildGun);
 };
 
 UCLASS() class SURFRAMPS_API URecipe_SurfRamp_TwoSided_S : public USurfRampRecipe { GENERATED_BODY() };
@@ -65,6 +73,10 @@ UCLASS() class SURFRAMPS_API URecipe_SurfRamp_TwoSided_L : public USurfRampRecip
 UCLASS() class SURFRAMPS_API URecipe_SurfRamp_OneSided_S : public USurfRampRecipe { GENERATED_BODY() };
 UCLASS() class SURFRAMPS_API URecipe_SurfRamp_OneSided_M : public USurfRampRecipe { GENERATED_BODY() };
 UCLASS() class SURFRAMPS_API URecipe_SurfRamp_OneSided_L : public USurfRampRecipe { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API URecipe_SurfBooster_Mk1 : public USurfRampRecipe { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API URecipe_SurfBooster_Mk2 : public USurfRampRecipe { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API URecipe_SurfBooster_Mk3 : public USurfRampRecipe { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API URecipe_SurfBooster_Mk4 : public USurfRampRecipe { GENERATED_BODY() };
 
 /** UFGUnlockRecipe::Init is editor-only (WITH_EDITORONLY_DATA); this sets the recipes in any build. */
 UCLASS()
@@ -80,8 +92,14 @@ class SURFRAMPS_API USchematic_SurfRamps : public UFGSchematic
 {
 	GENERATED_BODY()
 public:
-	void Setup(const TArray<TSubclassOf<UFGRecipe>>& Recipes);
+	void Setup(const FText& DisplayName, const TArray<TSubclassOf<UFGRecipe>>& Recipes);
 };
+
+/** One per booster tier, granted once the vanilla belt of that tier is unlocked. */
+UCLASS() class SURFRAMPS_API USchematic_SurfBooster_Mk1 : public USchematic_SurfRamps { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API USchematic_SurfBooster_Mk2 : public USchematic_SurfRamps { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API USchematic_SurfBooster_Mk3 : public USchematic_SurfRamps { GENERATED_BODY() };
+UCLASS() class SURFRAMPS_API USchematic_SurfBooster_Mk4 : public USchematic_SurfRamps { GENERATED_BODY() };
 
 UCLASS()
 class SURFRAMPS_API USurfRampsGameWorldModule : public UGameWorldModule

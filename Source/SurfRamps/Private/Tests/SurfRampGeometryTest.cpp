@@ -422,3 +422,76 @@ bool FSurfGeomSheetLayoutsTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomSurfFacesTest, "SurfRamps.Geometry.SurfFaces", SurfTestFlags)
+bool FSurfGeomSurfFacesTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("prism: both faces"), SurfFaceEdges(MakePrismProfile(55.0f, 400.0f)).Num(), 2);
+	TestEqual(TEXT("half prism: the face only"), SurfFaceEdges(MakeHalfPrismProfile(55.0f, 400.0f, false)).Num(), 1);
+	TestEqual(TEXT("mirrored half prism: the face only"), SurfFaceEdges(MakeHalfPrismProfile(55.0f, 400.0f, true)).Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomNearestFrameTest, "SurfRamps.Geometry.NearestFrame", SurfTestFlags)
+bool FSurfGeomNearestFrameTest::RunTest(const FString& Parameters)
+{
+	FSegment Straight;
+	Straight.P1 = FVector(2000, 0, 0);
+	const TArray<FRampFrame> Path = MakeSegmentPath(Straight);
+	const FRampFrame F = NearestFrame(Path, FVector(500, 300, 200));
+	TestTrue(TEXT("straight: forward +X"), Near(F.Forward, FVector(1, 0, 0), 0.001f));
+	TestTrue(TEXT("straight: nearest location"), Near(F.Location, FVector(500, 0, 0), 1.0f));
+	TestTrue(TEXT("clamped past the end"), Near(NearestFrame(Path, FVector(5000, 0, 0)).Location, FVector(2000, 0, 0), 1.0f));
+
+	// Quarter circle from flat (+X) up to vertical: halfway round it points 45 degrees up.
+	const TArray<FRampFrame> Quarter = MakeSegmentPath(QuarterCircle());
+	const FVector Mid(1000.0 * FMath::Sin(UE_PI / 4), 0.0, 1000.0 * (1.0 - FMath::Cos(UE_PI / 4)));
+	const FRampFrame Q = NearestFrame(Quarter, Mid + FVector(0, 0, 50)); // a little off the path
+	TestTrue(TEXT("quarter: 45 degrees up halfway"), Near(Q.Forward, FVector(UE_INV_SQRT_2, 0, UE_INV_SQRT_2), 0.03f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomChevronsTest, "SurfRamps.Geometry.Chevrons", SurfTestFlags)
+bool FSurfGeomChevronsTest::RunTest(const FString& Parameters)
+{
+	FSegment S;
+	S.P1 = FVector(2000, 0, 0);
+	FRampShape Prism;
+	Prism.Height = 400.0f;
+	for (const bool bReversed : { false, true })
+	{
+		const FMeshData M = MakeChevronMesh(Prism, S, bReversed);
+		TestTrue(TEXT("has chevrons"), M.Triangles.Num() > 0);
+		TestEqual(TEXT("whole quads"), M.Vertices.Num() % 8, 0); // 2 arms x 4 vertices per mark
+		TestEqual(TEXT("parallel arrays"), M.Normals.Num(), M.Vertices.Num());
+		bool bUp = true, bInside = true, bPoints = true;
+		for (int32 v = 0; v < M.Vertices.Num(); ++v)
+		{
+			bUp &= M.Normals[v].Z > 0.3; // on the up-facing surf faces of a flat ramp
+			bInside &= M.Vertices[v].X >= -1.0 && M.Vertices[v].X <= 2001.0 && M.Vertices[v].Z >= 0.0;
+		}
+		for (int32 q = 0; q < M.Vertices.Num(); q += 4) // tip -> apex along the push
+		{
+			const double Along = M.Vertices[q + 1].X - M.Vertices[q].X;
+			bPoints &= bReversed ? Along < 0.0 : Along > 0.0;
+		}
+		TestTrue(TEXT("normals face up"), bUp);
+		TestTrue(TEXT("within the segment"), bInside);
+		TestTrue(TEXT("marks point along the push"), bPoints);
+		// Front faces along the normal (UE winding).
+		bool bWinding = true;
+		for (int32 t = 0; t < M.Triangles.Num(); t += 3)
+		{
+			const FVector& A = M.Vertices[M.Triangles[t]];
+			const FVector& B = M.Vertices[M.Triangles[t + 1]];
+			const FVector& C = M.Vertices[M.Triangles[t + 2]];
+			bWinding &= FVector::DotProduct(FVector::CrossProduct(C - A, B - A), M.Normals[M.Triangles[t]]) > 0.0;
+		}
+		TestTrue(TEXT("winding faces out"), bWinding);
+	}
+	FRampShape OneSided = Prism;
+	OneSided.bOneSided = true;
+	TestEqual(TEXT("one face: half the marks"), MakeChevronMesh(OneSided, S, false).Vertices.Num() * 2,
+		MakeChevronMesh(Prism, S, false).Vertices.Num());
+	return true;
+}

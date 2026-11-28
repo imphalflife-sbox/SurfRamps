@@ -42,6 +42,9 @@ public class SurfRamps : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[] {"FactoryGame", "SML"});
 
+		// Boosters use HalfLifeMovement's public API (HLMovementAPI.h, since 1.1.0).
+		PublicDependencyModuleNames.Add("HalfLifeMovement");
+
 		// Runtime-generated ramp mesh + trimesh collision. The engine plugin is EnabledByDefault and
 		// ships with the game (Engine/Plugins/Runtime/ProceduralMeshComponent), so no .uplugin entry.
 		PublicDependencyModuleNames.Add("ProceduralMeshComponent");
