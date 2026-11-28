@@ -6,7 +6,7 @@
 using namespace SurfRampGeometry;
 
 /*
- * Tool, not a test: writes the six ramp variants along one upward-curving path as OBJ files (FICSIT
+ * Tool, not a test: writes the six ramp variants (and booster chevrons) along one upward-curving path as OBJ files (FICSIT
  * trim-sheet UVs, exactly as the buildable maps them) for rendering the build-menu icons in Blender.
  * Outside the "SurfRamps." prefix so the normal test run skips it: "Automation RunTests Tools.SurfRampIconMeshes".
  * Output: <Project>/Saved/SurfRampIcons/*.obj. Converted to Blender's frame: metres, Y flipped (UE is
@@ -33,15 +33,9 @@ bool FSurfRampIconMeshesTool::RunTest(const FString& Parameters)
 		{ TEXT("OneSided_S"), true,  200.0f }, { TEXT("OneSided_M"), true,  400.0f }, { TEXT("OneSided_L"), true,  800.0f },
 	};
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("SurfRampIcons");
-	for (const FVariant& V : Variants)
+	auto WriteObj = [&](const FString& Name, const FMeshData& Mesh)
 	{
-		FRampShape Shape;
-		Shape.bOneSided = V.bOneSided;
-		Shape.Height = V.Height;
-		Shape.bMirrored = V.bOneSided; // one-sided: the sloped face toward the icon camera
-		const FMeshData Mesh = MakeRampVisualMesh(Shape, S, FicsitRampLayout());
-
-		FString Obj = FString::Printf(TEXT("# SurfRamps icon mesh %s\no %s\n"), V.Name, V.Name);
+		FString Obj = FString::Printf(TEXT("# SurfRamps icon mesh %s\no %s\n"), *Name, *Name);
 		for (const FVector& P : Mesh.Vertices)  { Obj += FString::Printf(TEXT("v %.5f %.5f %.5f\n"), P.X / 100.0, -P.Y / 100.0, P.Z / 100.0); }
 		for (const FVector2D& UV : Mesh.UVs)    { Obj += FString::Printf(TEXT("vt %.6f %.6f\n"), UV.X, 1.0 - UV.Y); }
 		for (const FVector& N : Mesh.Normals)   { Obj += FString::Printf(TEXT("vn %.5f %.5f %.5f\n"), N.X, -N.Y, N.Z); }
@@ -51,9 +45,22 @@ bool FSurfRampIconMeshesTool::RunTest(const FString& Parameters)
 			const int32 A = Mesh.Triangles[i] + 1, B = Mesh.Triangles[i + 2] + 1, C = Mesh.Triangles[i + 1] + 1;
 			Obj += FString::Printf(TEXT("f %d/%d/%d %d/%d/%d %d/%d/%d\n"), A, A, A, B, B, B, C, C, C);
 		}
-		const FString File = Dir / FString::Printf(TEXT("SurfRamp_%s.obj"), V.Name);
+		const FString File = Dir / FString::Printf(TEXT("%s.obj"), *Name);
 		TestTrue(FString::Printf(TEXT("wrote %s"), *File), FFileHelper::SaveStringToFile(Obj, *File));
 		AddInfo(FString::Printf(TEXT("%s: %d vertices, %d triangles"), *File, Mesh.Vertices.Num(), Mesh.Triangles.Num() / 3));
+	};
+	for (const FVariant& V : Variants)
+	{
+		FRampShape Shape;
+		Shape.bOneSided = V.bOneSided;
+		Shape.Height = V.Height;
+		Shape.bMirrored = V.bOneSided; // one-sided: the sloped face toward the icon camera
+		WriteObj(FString::Printf(TEXT("SurfRamp_%s"), V.Name), MakeRampVisualMesh(Shape, S, FicsitRampLayout()));
 	}
+	// Booster icons: the large two-sided ramp (SurfRamp_TwoSided_L) plus its chevrons, lifted a little more
+	// than in game so they stay clear of the ramp at icon scale.
+	FRampShape Booster;
+	Booster.Height = 800.0f;
+	WriteObj(TEXT("SurfBooster_Chevrons"), MakeChevronMesh(Booster, S, /*bReversed*/ false, 400.0f, 4.0f));
 	return true;
 }

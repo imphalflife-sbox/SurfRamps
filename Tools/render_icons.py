@@ -138,4 +138,5 @@ def main():
             print(f"[icons] wrote {scene.render.filepath}")
 
 
-main()
+if __name__ == "__main__":  # also imported by render_booster_icons.py
+    main()

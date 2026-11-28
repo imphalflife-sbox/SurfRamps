@@ -162,17 +162,16 @@ namespace
 	void InitBoosterContent(TSubclassOf<UFGCategory> Category, UTexture2D* SmallIcon, UTexture2D* BigIcon,
 		const FSoftClassPath& BuildGun, bool& bOk)
 	{
-		// Booster icons are still to make: the large two-sided ramp's for now.
-		auto Icon = [](int32 Size, UTexture2D* Fallback)
+		// Each tier its own icon (Tools/render_booster_icons.py); the catwalk icon if one is missing.
+		auto Icon = [](int32 Tier, int32 Size, UTexture2D* Fallback)
 		{
-			const FString Name = FString::Printf(TEXT("IconDesc_SurfRamp_TwoSided_L_%d"), Size);
+			const FString Name = FString::Printf(TEXT("IconDesc_SurfBooster_Mk%d_%d"), Tier, Size);
 			UTexture2D* T = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/SurfRamps/Icons/%s.%s"), *Name, *Name));
+			UE_CLOG(T == nullptr, LogSurfRamps, Warning, TEXT("[Surf] Icon missing: %s"), *Name);
 			if (T) { T->AddToRoot(); }
 			return T ? T : Fallback;
 		};
-		UTexture2D* Small = Icon(256, SmallIcon);
-		UTexture2D* Big = Icon(512, BigIcon);
-		GetMutableDefault<USC_SurfBoosters>()->Setup(LOCTEXT("SecBoost", "Surf Boosters"), 102.0f, Small);
+		GetMutableDefault<USC_SurfBoosters>()->Setup(LOCTEXT("SecBoost", "Surf Boosters"), 102.0f, Icon(1, 256, SmallIcon));
 
 		const TArray<FBoosterTier> Tiers = BoosterTiers();
 		for (int32 i = 0; i < Tiers.Num(); ++i)
@@ -187,7 +186,8 @@ namespace
 			}
 			Belt->AddToRoot();
 			GBeltRecipes[i] = Belt;
-			T.Descriptor.GetDefaultObject()->Setup(T.Buildable, Small, Big, Category, USC_SurfBoosters::StaticClass(), float(i));
+			T.Descriptor.GetDefaultObject()->Setup(T.Buildable, Icon(i + 1, 256, SmallIcon), Icon(i + 1, 512, BigIcon),
+				Category, USC_SurfBoosters::StaticClass(), float(i));
 			T.Recipe.GetDefaultObject()->SetupWithIngredients(T.Name, T.Descriptor,
 				Belt->GetDefaultObject<UFGRecipe>()->GetIngredients(), BuildGun);
 			CastChecked<USchematic_SurfRamps>(T.Schematic->GetDefaultObject())->Setup(T.Name, { T.Recipe });
