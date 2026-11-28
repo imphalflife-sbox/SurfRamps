@@ -68,6 +68,14 @@ private:
 		SurfRampGeometry::FSegmentEnd& OutEnd, bool& bOutMirrored, const FVector* ExcludeNear = nullptr) const;
 	/** Start step: show/arm continuing from a snapped ramp end. */
 	void ShowSnap(const SurfRampGeometry::FSegmentEnd& End, bool bMirrored);
+	/** Start on the flat top of a building (not Ctrl): snap mStart to FG's building grid and the start
+	 *  heading (mStartView) to the building's nearest axis. */
+	void AlignStartToBuilding(const FHitResult& HitResult, const FVector& ViewFlat);
+	/** Ctrl while drawing: the end on the line straight out of the start face (start heading, or the
+	 *  chained end's tangent), at the point of that line nearest the aim. */
+	FVector StraightLineEnd(const FVector& ViewLoc, const FVector& ViewDir) const;
+	/** Build the segment being drawn and keep chaining from its end. */
+	void CommitSegment();
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> mPreview;
@@ -76,7 +84,7 @@ private:
 	bool  mAimInvalid = true;                  // the current position step has nothing under the aim
 	FVector mStart = FVector::ZeroVector;      // fresh start point
 	float mStartMinZ = -1.0e9f;                // the start can't go below the floor it was clicked on
-	FVector mStartView = FVector::ForwardVector; // horizontal view direction when the start was picked
+	FVector mStartView = FVector::ForwardVector; // start heading base: the view when the start was picked (or a building's axis)
 	FVector mWallNormal = FVector::ZeroVector; // non-zero for a wall start
 	FVector mEndBase = FVector::ZeroVector;    // EndPos: the clicked surface point (x/y of the end)
 	float mEndMinZ = -1.0e9f;                  // the end can't go below the floor it was clicked on
@@ -91,6 +99,7 @@ private:
 	float mEndYaw = 0.0f;        // wheel: end direction turned from the smooth arc (deg)
 	bool  mMirrored = false;     // one-sided face side chosen by the player (Ctrl+wheel) / inherited when chaining
 	bool  mSegMirrored = false;  // the face side of the segment being drawn (mMirrored, flipped if the pull reversed direction)
+	bool  mStraight = false;     // Ctrl held while drawing: the end is locked on the start line (no end yaw)
 
 	// The segment being drawn (world space) and its validity; this is what gets constructed.
 	SurfRampGeometry::FSegment mSeg;

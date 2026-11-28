@@ -495,3 +495,32 @@ bool FSurfGeomChevronsTest::RunTest(const FString& Parameters)
 		MakeChevronMesh(Prism, S, false).Vertices.Num());
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomLineAimTest, "SurfRamps.Geometry.LineAimParam", SurfTestFlags)
+bool FSurfGeomLineAimTest::RunTest(const FString& Parameters)
+{
+	// Line along +X from the origin; looking straight down at x = 700 from above.
+	TestEqual(TEXT("looking down at the line"), LineAimParam(FVector::ZeroVector, FVector(1, 0, 0), FVector(700, 0, 500), FVector(0, 0, -1)), 700.0f, 0.01f);
+	// Looking across the line from the side at x = -300 (behind the start): negative.
+	TestEqual(TEXT("behind the start"), LineAimParam(FVector::ZeroVector, FVector(1, 0, 0), FVector(-300, -1000, 0), FVector(0, 1, 0)), -300.0f, 0.01f);
+	// A pitched line (45 deg up): the aim ray crossing it at (400, 0, 400).
+	const FVector D = FVector(1, 0, 1).GetSafeNormal();
+	TestEqual(TEXT("pitched line"), LineAimParam(FVector::ZeroVector, D, FVector(400, -800, 400), FVector(0, 1, 0)), 400.0f * UE_SQRT_2, 0.05f);
+	// Looking along the line: no unique point, the fallback.
+	TestEqual(TEXT("looking along: fallback"), LineAimParam(FVector::ZeroVector, FVector(1, 0, 0), FVector(-100, 0, 0), FVector(1, 0, 0), 123.0f), 123.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomNearestAxisTest, "SurfRamps.Geometry.NearestAxis", SurfTestFlags)
+bool FSurfGeomNearestAxisTest::RunTest(const FString& Parameters)
+{
+	// A building turned 30 degrees: its axes are 30 / 120 / 210 / 300 deg.
+	const FVector F = FVector(1, 0, 0).RotateAngleAxis(30.0, FVector::UpVector);
+	const FVector R = FVector(0, 1, 0).RotateAngleAxis(30.0, FVector::UpVector);
+	TestTrue(TEXT("view 10 deg -> forward (30)"), Near(NearestAxis(F, R, FVector(1, 0, 0).RotateAngleAxis(10.0, FVector::UpVector)), F, 0.001f));
+	TestTrue(TEXT("view 100 deg -> right (120)"), Near(NearestAxis(F, R, FVector(1, 0, 0).RotateAngleAxis(100.0, FVector::UpVector)), R, 0.001f));
+	TestTrue(TEXT("view 200 deg -> back (210)"), Near(NearestAxis(F, R, FVector(1, 0, 0).RotateAngleAxis(200.0, FVector::UpVector)), -F, 0.001f));
+	TestTrue(TEXT("pitched view is flattened"), Near(NearestAxis(F, R, FVector(0.2, 0.05, -0.9)), F, 0.001f));
+	TestTrue(TEXT("result is horizontal"), FMath::IsNearlyZero(NearestAxis(F + FVector(0, 0, 0.5), R, FVector(1, 0, 0)).Z));
+	return true;
+}

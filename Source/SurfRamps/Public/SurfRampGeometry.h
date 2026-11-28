@@ -137,6 +137,13 @@ namespace SurfRampGeometry
 	// here must flip bMirrored to keep its face on the same side.
 	FSegmentEnd ReverseStart(const FSegment& S);
 
+	// Line O + t*D (D unit): the t of the point nearest the aim ray (RayStart, RayDir unit). Looking along the
+	// line (no unique nearest point) returns Fallback.
+	float LineAimParam(const FVector& O, const FVector& D, const FVector& RayStart, const FVector& RayDir, float Fallback = 0.0f);
+
+	// Of a building's four horizontal axes (+-Forward, +-Right, flattened), the one closest to View (flattened).
+	FVector NearestAxis(const FVector& Forward, const FVector& Right, const FVector& View);
+
 	// Distance from Point to the aim ray (Start + t*Dir, 0 <= t <= MaxReach); huge if behind or out of reach.
 	float RayPointDistance(const FVector& Point, const FVector& Start, const FVector& Dir, float MaxReach);
 

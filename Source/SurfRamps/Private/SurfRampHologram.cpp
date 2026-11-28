@@ -10,6 +10,8 @@
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "EngineUtils.h"
+#include "Hologram/HologramHelpers.h"
+#include "SurfBoosterBuildable.h"
 
 using namespace SurfRampGeometry;
 
@@ -311,7 +313,7 @@ void ASurfRampHologram::RebuildSegment(const FVector& P1)
 		}
 	}
 	// The wheel turns the direction the ramp is heading at its end (about the vertical).
-	mSeg.T1 = mSeg.T1.RotateAngleAxis(mEndYaw, FVector::UpVector);
+	if (!mStraight) { mSeg.T1 = mSeg.T1.RotateAngleAxis(mEndYaw, FVector::UpVector); } // straight: the end stays on the line
 	mError = ValidateSegment(mSeg);
 }
 
@@ -400,6 +402,10 @@ void ASurfRampHologram::UpdateFromAim(const FHitResult& HitResult)
 			mWallNormal = HitResult.ImpactNormal.GetSafeNormal();
 			mStart += mWallNormal * 1.0f; // 1 cm off the wall
 		}
+		else
+		{
+			AlignStartToBuilding(HitResult, ViewFlat); // on a foundation: its grid and axes (Ctrl: free)
+		}
 		SetActorLocationAndRotation(mStart, FRotator::ZeroRotator);
 		[[fallthrough]];
 	}
@@ -426,6 +432,17 @@ void ASurfRampHologram::UpdateFromAim(const FHitResult& HitResult)
 	}
 	case EStep::EndPos:
 	{
+		// Ctrl: the end rides the line straight out of the start face (no snapping, height follows the line).
+		mStraight = IsModifierDown();
+		if (mStraight)
+		{
+			mEndSnap.Reset();
+			mAimInvalid = false;
+			RebuildSegment(StraightLineEnd(ViewLoc, ViewDir));
+			SetActorLocationAndRotation(mSeg.P0, FRotator::ZeroRotator);
+			UpdatePreview(true);
+			break;
+		}
 		// Aiming near another ramp's open end joins onto it (like the start snap).
 		{
 			const FVector Self = mChain.IsSet() ? mChain->Location : mStart;
@@ -454,7 +471,8 @@ void ASurfRampHologram::UpdateFromAim(const FHitResult& HitResult)
 	}
 	case EStep::EndHeight:
 	{
-		RebuildSegment(AimHeight(mEndBase, mEndMinZ, ViewLoc, ViewDir));
+		mStraight = IsModifierDown();
+		RebuildSegment(mStraight ? StraightLineEnd(ViewLoc, ViewDir) : AimHeight(mEndBase, mEndMinZ, ViewLoc, ViewDir));
 		SetActorLocationAndRotation(mSeg.P0, FRotator::ZeroRotator);
 		UpdatePreview(true);
 		break;
@@ -491,22 +509,74 @@ bool ASurfRampHologram::DoMultiStepPlacement(bool bIsInputFromARelease)
 			mStopAfterBuild = true;
 			return true;
 		}
+		if (mStraight)
+		{
+			// Straight: the line already fixes the height, so this click builds.
+			if (mError != ESegmentError::None) { return false; }
+			CommitSegment();
+			return true;
+		}
 		if (mAimInvalid) { return false; }
 		mStep = EStep::EndHeight;
 		return false;
 	case EStep::EndHeight:
 		if (mError != ESegmentError::None) { return false; }
-		{
-			const FSegmentEnd Built = GetSegmentEnd(mSeg);
-			GLastBuiltEnd = Built;
-			GLastBuiltMirrored = mSegMirrored;
-			GLastBuiltTime = FPlatformTime::Seconds();
-			// Don't touch mSeg now: FG serializes/constructs from it after we return. Continue next update.
-			mPendingChain = TPair<FSegmentEnd, bool>(Built, mSegMirrored);
-		}
+		CommitSegment();
 		return true;
 	}
 	return false;
+}
+
+void ASurfRampHologram::CommitSegment()
+{
+	const FSegmentEnd Built = GetSegmentEnd(mSeg);
+	GLastBuiltEnd = Built;
+	GLastBuiltMirrored = mSegMirrored;
+	GLastBuiltTime = FPlatformTime::Seconds();
+	// Don't touch mSeg now: FG serializes/constructs from it after we return. Continue next update.
+	mPendingChain = TPair<FSegmentEnd, bool>(Built, mSegMirrored);
+}
+
+FVector ASurfRampHologram::StraightLineEnd(const FVector& ViewLoc, const FVector& ViewDir) const
+{
+	// The line through the centre of the start face, along the way the ramp leaves it: a chained ramp's
+	// end tangent (pitch and all), or a fresh ramp's start heading. Measured from the face centre so the
+	// line runs where the player sees it; the segment itself runs from the start point, parallel.
+	const bool bChain = mChain.IsSet();
+	const FVector Origin = bChain ? mChain->Location : mStart;
+	const FVector Dir = (bChain ? mChain->Tangent : StartDir()).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	const FVector Up = bChain ? mChain->UpNoRoll : MakeFreshStartUp(Dir, mStartView);
+	const FVector Centre = Origin + Up * (GetShape().Height * 0.4f);
+	const float Current = FVector::DotProduct(mSeg.P1 - Origin, Dir); // keep the end where it was if looking along the line
+	float T = LineAimParam(Centre, Dir, ViewLoc, ViewDir, Current);
+	// A chained ramp only continues forward; a fresh ramp may run either way (pulling back flips it).
+	const float MinT = 200.0f; // the shortest segment
+	T = bChain ? FMath::Max(T, MinT) : (FMath::Abs(T) < MinT ? (T < 0.0f ? -MinT : MinT) : T);
+	return Origin + Dir * T; // ClampReach in RebuildSegment caps it at the 60 m limit
+}
+
+void ASurfRampHologram::AlignStartToBuilding(const FHitResult& HitResult, const FVector& ViewFlat)
+{
+	// Only the flat top of a building, and never on Ctrl (FG's "place without snapping").
+	AFGBuildable* Building = Cast<AFGBuildable>(HitResult.GetActor());
+	if (Building == nullptr || IsModifierDown() || HitResult.ImpactNormal.Z < 0.7f) { return; }
+	if (Building->IsA<ASurfRampBuildable>() || Building->IsA<ASurfBoosterBuildable>()) { return; } // ramps snap by their ends
+	FVector Snapped = mStart;
+	FHologramHelpers::SnapToFloor(Building, 100.0f, false, Snapped); // FG's 1 m building grid, as machines use
+	static bool bLogged = false;
+	if (!bLogged)
+	{
+		bLogged = true;
+		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Start grid snap on %s: %s -> %s"), *Building->GetName(), *mStart.ToString(), *Snapped.ToString());
+	}
+	// Trust the snap only if it stayed near the click (on this building's top).
+	if (FVector::DistXY(Snapped, mStart) <= 100.0f && FMath::Abs(Snapped.Z - mStart.Z) <= 50.0f)
+	{
+		mStart = Snapped;
+		mStartMinZ = mStart.Z;
+	}
+	const FRotator Rot = Building->GetActorRotation();
+	mStartView = NearestAxis(FRotationMatrix(Rot).GetUnitAxis(EAxis::X), FRotationMatrix(Rot).GetUnitAxis(EAxis::Y), ViewFlat);
 }
 
 void ASurfRampHologram::Scroll(int32 Delta)

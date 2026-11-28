@@ -388,3 +388,23 @@ placeholder.
   the end to the far side of the start flips the start direction.
 - **Placement uses only our own rules** (aim under cursor, chord 2–60 m, end not behind the start,
   no curving past vertical). Each refusal is logged as `[Surf] Placement: <reason>`.
+- **The drawn end stops at 60 m** (2026-11-28) instead of the whole preview turning invalid when
+  the aim runs further.
+
+## Alignment and straight lines (user, 2026-11-28)
+
+Lining ramps up with buildings was hard: a fresh ramp started exactly where you clicked, heading
+the way you looked.
+
+- **Starting on the flat top of a building** (a foundation, or any building's top; not ramps or
+  boosters) snaps the start point to FG's own 1 m building grid (`FHologramHelpers::SnapToFloor`,
+  the grid machines use) and the start heading to the building's nearest axis (of its four). The
+  wheel then turns it in 15° steps from that axis. **Hold Ctrl** at the start to place freely (FG's
+  convention for "no snapping"). Wall starts are unchanged (they already follow the wall).
+- **Hold Ctrl while drawing the end:** the end rides the line straight out of the centre of the
+  start face (a fresh ramp's start heading, or the tangent at the end being extended, pitch
+  included), at the point of that line nearest the aim. The segment is dead straight (no end yaw;
+  the wheel has no effect while Ctrl is held). As the line fixes the height, **a Ctrl+click at the
+  end-position step builds at once**. A fresh ramp may run either way along its line (pulling back
+  flips it); an extension only runs forward. Release Ctrl to draw freely again.
+- Pure helpers, unit-tested: `LineAimParam` (point of a line nearest the aim ray) and `NearestAxis`.

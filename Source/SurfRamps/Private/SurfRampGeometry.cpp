@@ -864,3 +864,34 @@ namespace SurfRampGeometry
 		return M;
 	}
 }
+
+namespace SurfRampGeometry
+{
+	float LineAimParam(const FVector& O, const FVector& D, const FVector& RayStart, const FVector& RayDir, float Fallback)
+	{
+		// Closest points of two lines: minimise |O + t*D - (RayStart + s*RayDir)|.
+		const FVector W0 = O - RayStart;
+		const double B = FVector::DotProduct(D, RayDir);
+		const double Dn = FVector::DotProduct(D, W0);
+		const double E = FVector::DotProduct(RayDir, W0);
+		const double Denom = 1.0 - B * B; // D and RayDir are unit
+		if (Denom < 1e-6) { return Fallback; }
+		return float((B * E - Dn) / Denom);
+	}
+
+	FVector NearestAxis(const FVector& Forward, const FVector& Right, const FVector& View)
+	{
+		const FVector F = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		const FVector R = FVector(Right.X, Right.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+		const FVector V = FVector(View.X, View.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, F);
+		const FVector Axes[4] = { F, -F, R, -R };
+		FVector Best = F;
+		double BestDot = -2.0;
+		for (const FVector& A : Axes)
+		{
+			const double Dot = FVector::DotProduct(A, V);
+			if (Dot > BestDot) { BestDot = Dot; Best = A; }
+		}
+		return Best;
+	}
+}
