@@ -26,7 +26,7 @@ for getting around your factory fast.
 
 ![Small, medium and large ramps](docs/screenshots/sizes.jpg)
 
-&
+## Requirements
 
 - Satisfactory Mod Loader 3.12+
 - Half-Life Movement 1.1.0+
