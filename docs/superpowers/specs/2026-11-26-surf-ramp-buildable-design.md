@@ -377,6 +377,9 @@ placeholder.
 - **The end being drawn can snap onto another ramp's open end.** Aiming near one joins the new
   segment to it (end tangent = that ramp's direction, reversed). One click builds the segment, and
   then placement starts fresh.
+  It never snaps onto the ramp being extended from (its own other end).
+- **Anything steep turns at most a quarter.** A segment steeper than ~70° anywhere may turn at most
+  ~100° in total, however it was drawn (backstop for snaps that would need a wrap-around curve).
 - **The wheel turns direction** (start yaw, then end yaw) instead of rolling the ramp. Pulling
   the end to the far side of the start flips the start direction.
 - **Placement uses only our own rules** (aim under cursor, chord 2–60 m, end not behind the start,

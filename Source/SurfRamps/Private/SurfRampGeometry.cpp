@@ -413,6 +413,15 @@ namespace SurfRampGeometry
 				const double Z = FMath::Abs(Path[i].Forward.Z);
 				if (Z > 0.94 && Z > EndSteep + 1e-3) { return ESegmentError::PastVertical; }
 			}
+			// Anything steep turns at most a quarter in total (loops = chained quarters), however it was
+			// drawn (e.g. snapped onto an end that would need a wrap-around curve).
+			double Turn = 0.0, Steep = 0.0;
+			for (int32 i = 0; i < Path.Num(); ++i)
+			{
+				Steep = FMath::Max(Steep, FMath::Abs(Path[i].Forward.Z));
+				if (i > 0) { Turn += FMath::Acos(FMath::Clamp(FVector::DotProduct(Path[i - 1].Forward, Path[i].Forward), -1.0, 1.0)); }
+			}
+			if (Steep > 0.94 && FMath::RadiansToDegrees(Turn) > 100.0) { return ESegmentError::PastVertical; }
 		}
 		return ESegmentError::None;
 	}

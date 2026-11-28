@@ -169,8 +169,17 @@ bool ASurfRampHologram::FindSnapEnd(const FVector& ViewLoc, const FVector& ViewD
 	for (int32 i = 0; i < Ends.Num(); ++i)
 	{
 		const FEndInfo& E = Ends[i];
-		// Never snap to the point the segment being drawn starts from.
-		if (ExcludeNear && FVector::DistSquared(E.End.Location, *ExcludeNear) < 25.0f) { continue; }
+		// Never snap to the ramp(s) the segment being drawn starts from: joining a ramp's own other end
+		// would need far more than a quarter turn.
+		if (ExcludeNear)
+		{
+			bool bOwnRamp = false;
+			for (const FEndInfo& O : Ends)
+			{
+				bOwnRamp |= O.Ramp == E.Ramp && FVector::DistSquared(O.End.Location, *ExcludeNear) < 25.0f;
+			}
+			if (bOwnRamp) { continue; }
+		}
 		// An end joined to another ramp's end isn't open.
 		bool bJoined = false;
 		for (int32 j = 0; j < Ends.Num() && !bJoined; ++j)

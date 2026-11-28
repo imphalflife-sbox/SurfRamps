@@ -198,6 +198,21 @@ bool FSurfPlaceVerticalRulesTest::RunTest(const FString&)
 		Q.T1 = ArcEndTangent(Q.P0, Q.T0, Q.P1);
 		Q.StartUp = LoopUp;
 		TestTrue(TEXT("top-of-loop quarter is valid"), ValidateSegment(Q) == ESegmentError::None);
+		// Joining a quarter's vertical end back to its own start (as a snap would) wraps around: refused.
+		FSegment Wrap;
+		Wrap.P0 = FVector(1000, 0, 1000);
+		Wrap.T0 = Up;
+		Wrap.P1 = FVector::ZeroVector;
+		Wrap.T1 = FVector(-1, 0, 0);
+		Wrap.StartUp = LoopUp;
+		TestTrue(TEXT("steep wrap-around (snap to own other end) is refused"), ValidateSegment(Wrap) != ESegmentError::None);
+		// A steep segment that turns more than a quarter, even without passing vertical, is refused.
+		FSegment PastQuarter;
+		PastQuarter.T0 = Up;
+		PastQuarter.P1 = FVector(1500, 0, 300);
+		PastQuarter.T1 = FVector(0.5, 0, -0.866);
+		PastQuarter.StartUp = LoopUp;
+		TestTrue(TEXT("steep segment turning past a quarter is refused"), ValidateSegment(PastQuarter) == ESegmentError::PastVertical);
 	}
 
 	auto Seg = [](const FVector& T0, const FVector& P1)
