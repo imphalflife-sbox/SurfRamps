@@ -1,8 +1,8 @@
 {
 	"FileVersion": 3,
 	"Version": 0,
-	"VersionName": "0.1.2",
-	"SemVersion": "0.1.2",
+	"VersionName": "0.1.3",
+	"SemVersion": "0.1.3",
 	"GameVersion": ">=491125",
 	"FriendlyName": "Surf Ramps",
 	"Description": "Buildable surf ramps and Surf Boosters Mk.1-4 for Half-Life Movement. Draw ramps like pipes, straight into the air: two-sided or one-sided, 2/4/8 m, chained into curves and loops. Boosters push you along a ramp, faster with each tier.",
