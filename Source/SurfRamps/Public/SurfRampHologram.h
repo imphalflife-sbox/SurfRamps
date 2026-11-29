@@ -71,6 +71,8 @@ private:
 	/** Start on the flat top of a building (not Ctrl): snap mStart to FG's building grid and the start
 	 *  heading (mStartView) to the building's nearest axis. */
 	void AlignStartToBuilding(const FHitResult& HitResult, const FVector& ViewFlat);
+	/** Wall start on a building (not Ctrl): snap mStart to the building's 1 m grid in the wall's plane. */
+	void SnapStartToWallGrid(const FHitResult& HitResult);
 	/** Ctrl while drawing: the end on the line straight out of the start face (start heading, or the
 	 *  chained end's tangent), at the point of that line nearest the aim. */
 	FVector StraightLineEnd(const FVector& ViewLoc, const FVector& ViewDir) const;

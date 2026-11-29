@@ -400,7 +400,9 @@ the way you looked.
   boosters) snaps the start point to FG's own 1 m building grid (`FHologramHelpers::SnapToFloor`,
   the grid machines use) and the start heading to the building's nearest axis (of its four). The
   wheel then turns it in 15° steps from that axis. **Hold Ctrl** at the start to place freely (FG's
-  convention for "no snapping"). Wall starts are unchanged (they already follow the wall).
+  convention for "no snapping"). **Wall starts on a building** snap the same way, to its 1 m grid in
+  the wall's plane (across and up; `SnapToFaceGrid`), and run along the wall as before. The hologram
+  accepts hits on any building (FG's default rejects some, e.g. walls, which hid the preview).
 - **Hold Ctrl while drawing the end:** the end rides the line straight out of the centre of the
   start face (a fresh ramp's start heading, or the tangent at the end being extended, pitch
   included), at the point of that line nearest the aim. The segment is dead straight (no end yaw;

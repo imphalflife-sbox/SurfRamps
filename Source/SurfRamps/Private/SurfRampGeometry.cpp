@@ -895,3 +895,20 @@ namespace SurfRampGeometry
 		return Best;
 	}
 }
+
+namespace SurfRampGeometry
+{
+	FVector SnapToFaceGrid(const FTransform& Building, const FVector& Point, const FVector& Normal, float Grid)
+	{
+		if (Grid <= 0.0f) { return Point; }
+		FVector Local = Building.InverseTransformPosition(Point);
+		const FVector N = Building.InverseTransformVectorNoScale(Normal).GetAbs();
+		// The local axis the face looks along stays as it is (the point stays on the surface).
+		const int32 Keep = (N.X >= N.Y && N.X >= N.Z) ? 0 : (N.Y >= N.Z ? 1 : 2);
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (Axis != Keep) { Local[Axis] = FMath::GridSnap(Local[Axis], double(Grid)); }
+		}
+		return Building.TransformPosition(Local);
+	}
+}

@@ -524,3 +524,20 @@ bool FSurfGeomNearestAxisTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("result is horizontal"), FMath::IsNearlyZero(NearestAxis(F + FVector(0, 0, 0.5), R, FVector(1, 0, 0)).Z));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurfGeomFaceGridTest, "SurfRamps.Geometry.SnapToFaceGrid", SurfTestFlags)
+bool FSurfGeomFaceGridTest::RunTest(const FString& Parameters)
+{
+	// A wall at (1000, 2000, 0) turned 90 degrees; its face looks along local X (world +Y after the turn).
+	const FTransform Wall(FRotator(0, 90, 0), FVector(1000, 2000, 0));
+	const FVector Normal = Wall.TransformVectorNoScale(FVector(1, 0, 0));
+	const FVector OnFace = Wall.TransformPosition(FVector(20, 137, 263)); // 20 cm out on the face
+	const FVector Snapped = SnapToFaceGrid(Wall, OnFace, Normal, 100.0f);
+	TestTrue(TEXT("across the face: rounded to 1 m; out of it: kept"), Near(Wall.InverseTransformPosition(Snapped), FVector(20, 100, 300), 0.01f));
+	// A floor (face looking up): X/Y rounded, height kept.
+	const FTransform Floor(FRotator(0, 30, 0), FVector(50, 50, 400));
+	const FVector OnTop = Floor.TransformPosition(FVector(-149, 251, 100));
+	TestTrue(TEXT("floor: X/Y rounded, Z kept"), Near(Floor.InverseTransformPosition(SnapToFaceGrid(Floor, OnTop, FVector::UpVector, 100.0f)), FVector(-100, 300, 100), 0.01f));
+	TestTrue(TEXT("no grid: unchanged"), Near(SnapToFaceGrid(Wall, OnFace, Normal, 0.0f), OnFace));
+	return true;
+}

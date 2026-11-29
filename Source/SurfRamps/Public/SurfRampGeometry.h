@@ -141,6 +141,11 @@ namespace SurfRampGeometry
 	// line (no unique nearest point) returns Fallback.
 	float LineAimParam(const FVector& O, const FVector& D, const FVector& RayStart, const FVector& RayDir, float Fallback = 0.0f);
 
+	// A point on a building's face snapped to that building's grid (Grid cm, measured from its origin) in the
+	// face's plane: the two local axes across the face are rounded, the one along Normal (into the face) kept.
+	// Used for wall starts (FG's own grid helper only handles floors).
+	FVector SnapToFaceGrid(const FTransform& Building, const FVector& Point, const FVector& Normal, float Grid);
+
 	// Of a building's four horizontal axes (+-Forward, +-Right, flattened), the one closest to View (flattened).
 	FVector NearestAxis(const FVector& Forward, const FVector& Right, const FVector& View);
 

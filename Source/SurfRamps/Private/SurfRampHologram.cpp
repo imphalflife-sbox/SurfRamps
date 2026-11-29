@@ -77,6 +77,9 @@ ASurfRampHologram::ASurfRampHologram()
 void ASurfRampHologram::BeginPlay()
 {
 	Super::BeginPlay();
+	// FG holograms only accept hits on some building types by default; aiming at an FG wall counted as
+	// aiming at nothing and hid the preview. Ramps start on (and end at) any building surface.
+	AddValidHitClass(AFGBuildable::StaticClass());
 	UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Hologram %s BeginPlay (material set %s, recipe %s)"), *GetName(),
 		*GetNameSafe(mCustomizationData.MaterialDesc), *GetNameSafe(GetRecipe()));
 	if (GLastBuiltEnd.IsSet() && FPlatformTime::Seconds() - GLastBuiltTime < ChainRespawnWindow)
@@ -400,6 +403,7 @@ void ASurfRampHologram::UpdateFromAim(const FHitResult& HitResult)
 		if (FMath::Abs(HitResult.ImpactNormal.Z) <= 0.3f)
 		{
 			mWallNormal = HitResult.ImpactNormal.GetSafeNormal();
+			SnapStartToWallGrid(HitResult); // on a building's wall: its 1 m grid (Ctrl: free)
 			mStart += mWallNormal * 1.0f; // 1 cm off the wall
 		}
 		else
@@ -721,5 +725,19 @@ void ASurfRampHologram::SetPlacementMaterialState(EHologramMaterialState Materia
 		bLogged = true;
 		UE_LOG(LogSurfRamps, Log, TEXT("[Surf] Hologram materials: valid %s, invalid %s, stencil %d"), *GetNameSafe(mValidPlacementMaterial),
 			*GetNameSafe(mInvalidPlacementMaterial), int32(GetStencilForHologramMaterialState(MaterialState)));
+	}
+}
+
+void ASurfRampHologram::SnapStartToWallGrid(const FHitResult& HitResult)
+{
+	// Like floors: on a building (not ramps/boosters), the start snaps to its 1 m grid, here in the wall's
+	// plane (across and up), so ramps line up with what's mounted on the wall. Ctrl places freely.
+	AFGBuildable* Building = Cast<AFGBuildable>(HitResult.GetActor());
+	if (Building == nullptr || IsModifierDown()) { return; }
+	if (Building->IsA<ASurfRampBuildable>() || Building->IsA<ASurfBoosterBuildable>()) { return; }
+	const FVector Snapped = SnapToFaceGrid(Building->GetActorTransform(), mStart, mWallNormal, 100.0f);
+	if (FVector::Dist(Snapped, mStart) <= 100.0f) // stayed near the click (on this face)
+	{
+		mStart = Snapped;
 	}
 }
